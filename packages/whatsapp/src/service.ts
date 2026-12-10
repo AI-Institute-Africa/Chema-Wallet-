@@ -450,7 +450,7 @@ export class WhatsAppService {
   }
 
   /** Send the one-time code for this link: login OTP to the conversation's number, or the payout step-up. */
-  async startOtp(token: string): Promise<{ challengeId: string }> {
+  async startOtp(token: string): Promise<{ challengeId: string; demoCode?: string }> {
     const { h, context } = await this.live(token);
     if (h.purpose === 'LOGIN') {
       const conv = await loadConversation(this.d.db, this.keys, h.conversation_id);

@@ -249,6 +249,7 @@ export const en = {
   'fam.mandate.evidence': 'Document showing family authority (PDF, JPEG or PNG under 5 MB)',
   'fam.mandate.submit': 'Request the change',
   'fam.mandate.requested': 'Requested. Another family member must now agree, then our team checks the document.',
+  'auth.demo_code': 'Demo mode: the code is {code}. It has been filled in for you.',
   'kyc.title': 'ID check for larger contributions',
   'kyc.intro': 'Contributions above a set amount need a check of your national ID. A person at Fidelity compares the photo with the name you give. We keep only a fingerprint of your ID number, never the number itself.',
   'kyc.signin': 'Please sign in on the home page first.',

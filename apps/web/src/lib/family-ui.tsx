@@ -89,6 +89,7 @@ export function Status({ error, message }: { error?: string | null; message?: st
 export function StepUp({ target, onToken, onCancel }: { target: StepUpTarget; onToken: (token: string) => void; onCancel: () => void }) {
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [code, setCode] = useState('');
+  const [demoCode, setDemoCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,7 +97,11 @@ export function StepUp({ target, onToken, onCancel }: { target: StepUpTarget; on
     setBusy(true);
     setError(null);
     try {
-      setChallengeId((await family.stepUpStart(target)).challengeId);
+      const r = await family.stepUpStart(target);
+      setChallengeId(r.challengeId);
+      // Demo environments only: the API returns the fixed code so it can be shown.
+      setDemoCode(r.demoCode ?? null);
+      if (r.demoCode) setCode(r.demoCode);
     } catch (e) {
       setError(explainError(e));
     } finally {
@@ -127,6 +132,7 @@ export function StepUp({ target, onToken, onCancel }: { target: StepUpTarget; on
         <>
           <label htmlFor="stepup-code">{t('stepup.code')}</label>
           <input id="stepup-code" inputMode="numeric" autoComplete="one-time-code" maxLength={12} value={code} onChange={(e) => setCode(e.target.value)} />
+          {demoCode && <p className="hint" role="note">{t('auth.demo_code', { code: demoCode })}</p>}
           <button onClick={() => void confirm()} disabled={busy || code.trim().length < 4}>
             {t('stepup.confirm')}
           </button>

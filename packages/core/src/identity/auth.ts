@@ -85,7 +85,7 @@ export class AuthService {
     );
     if ((recent[0]?.n ?? 0) >= AUTH_LIMITS.otpMaxPerWindow) throw new RateLimitedError();
 
-    const code = newOtpCode();
+    const code = this.deps.otp.fixedCode ?? newOtpCode();
     const challengeId = randomUUID();
     await tx.query(
       `INSERT INTO otp_challenge (id, purpose, phone_e164, channel, code_hash, session_id, action, subject_type, subject_id, expires_at, created_at)
@@ -152,14 +152,19 @@ export class AuthService {
 
   // ── Login ────────────────────────────────────────────────────────────────
 
-  async startLogin(input: { phone: string; channel: LoginChannel }): Promise<{ challengeId: string }> {
+  /** Demo mode only (DemoFixedOtpProvider): the known code, so a demo UI can show it. Never set in production. */
+  private demo(): { demoCode?: string } {
+    return this.deps.otp.fixedCode ? { demoCode: this.deps.otp.fixedCode } : {};
+  }
+
+  async startLogin(input: { phone: string; channel: LoginChannel }): Promise<{ challengeId: string; demoCode?: string }> {
     const phone = PhoneE164.safeParse(input.phone);
     if (!phone.success) throw new ValidationError('invalid phone number');
     const { challengeId, code } = await this.deps.db.transaction((tx) =>
       this.newChallenge(tx, { purpose: 'LOGIN', phone: phone.data, channel: input.channel }),
     );
     await this.deliver(phone.data, input.channel, code);
-    return { challengeId };
+    return { challengeId, ...this.demo() };
   }
 
   async verifyLogin(input: {
@@ -290,7 +295,7 @@ export class AuthService {
 
   // ── Step-up (customer, OTP to the bound phone) ───────────────────────────
 
-  async startStepUp(actor: Actor, target: StepUpTarget): Promise<{ challengeId: string }> {
+  async startStepUp(actor: Actor, target: StepUpTarget): Promise<{ challengeId: string; demoCode?: string }> {
     if (actor.kind !== 'CUSTOMER' || !actor.sessionId) throw new ForbiddenError('CUSTOMER_SESSION_REQUIRED');
     if (!isAction(target.action) || !STEP_UP_ACTIONS.has(target.action)) throw new ValidationError('action needs no step-up');
     const sessionId = actor.sessionId;
@@ -305,7 +310,7 @@ export class AuthService {
       this.newChallenge(tx, { purpose: 'STEP_UP', phone, channel, sessionId, target }),
     );
     await this.deliver(phone, channel, code);
-    return { challengeId };
+    return { challengeId, ...this.demo() };
   }
 
   async verifyStepUp(actor: Actor, challengeId: string, code: string): Promise<{ stepUpToken: string; expiresAt: Date }> {

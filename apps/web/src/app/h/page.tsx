@@ -19,6 +19,7 @@ export default function Handoff() {
   const [token, setToken] = useState<string | null>(null);
   const [view, setView] = useState<View>({ kind: 'checking' });
   const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [demoCode, setDemoCode] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,7 +44,10 @@ export default function Handoff() {
     setBusy(true);
     setError(null);
     try {
-      setChallengeId((await client.otp(token)).challengeId);
+      const r = await client.otp(token);
+      setChallengeId(r.challengeId);
+      setDemoCode(r.demoCode ?? null);
+      if (r.demoCode) setCode(r.demoCode);
     } catch (e) {
       setError(e instanceof ApiError && e.status === 403 ? t('handoff.session_ended') : e instanceof ApiError && e.status === 404 ? t('handoff.invalid') : t('error.internal'));
     } finally {
@@ -121,6 +125,7 @@ export default function Handoff() {
               <>
                 <label htmlFor="code">{t('handoff.code')}</label>
                 <input id="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+                {demoCode && <p className="hint" role="note">{t('auth.demo_code', { code: demoCode })}</p>}
                 <button className="big" onClick={() => void confirm()} disabled={busy || code.length !== 6}>
                   {t('handoff.confirm')}
                 </button>

@@ -10,7 +10,6 @@ import {
   LocalFsBlobStore,
   loadSecrets,
   chooseScanner,
-  MockOtpProvider,
   OutboxRelay,
   SYSTEM_ACTOR,
 } from '@chema/core';
@@ -29,6 +28,7 @@ import { OpsService } from '@chema/ops';
 import { z } from 'zod';
 import { buildContributions } from './contributions';
 import { buildClaims } from './fidelity';
+import { chooseOtpProvider } from './otp';
 import { buildPayments } from './payments';
 import { buildPayouts } from './payouts';
 import { buildWhatsApp, chooseWhatsAppProviders } from './whatsapp';
@@ -46,7 +46,10 @@ const blobs = new LocalFsBlobStore(process.env['CHEMA_BLOB_DIR'] ?? '.data/blobs
 const secrets = loadSecrets();
 const scannerChoice = chooseScanner(process.env);
 if (scannerChoice.warning) log.warn(scannerChoice.warning);
-const core = createCoreServices({ db, secrets, otp: new MockOtpProvider(), blobs, scanner: scannerChoice.scanner });
+// Same OTP choice as the API: WhatsApp step-up codes are issued here.
+const otpChoice = chooseOtpProvider(process.env);
+log.warn(otpChoice.warning);
+const core = createCoreServices({ db, secrets, otp: otpChoice.provider, blobs, scanner: scannerChoice.scanner });
 const queue = new BullMqJobQueue(redisUrl);
 const relay = new OutboxRelay(db, queue);
 

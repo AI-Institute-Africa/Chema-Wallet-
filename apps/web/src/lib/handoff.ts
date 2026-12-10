@@ -47,7 +47,7 @@ export function createHandoffClient(opts: { baseUrl: string; token?: () => strin
   }
   return {
     describe: (token: string) => post<HandoffSummary>('/handoff/describe', { token }),
-    otp: (token: string) => post<{ challengeId: string }>('/handoff/otp', { token }),
+    otp: (token: string) => post<{ challengeId: string; demoCode?: string }>('/handoff/otp', { token }),
     confirm: (token: string, challengeId: string, code: string) =>
       post<{ purpose: HandoffPurpose; status?: string }>('/handoff/confirm', { token, challengeId, code }),
     open: (token: string) => post<{ purpose: HandoffPurpose; walletId: string | null; page?: string | null }>('/handoff/open', { token }, true),

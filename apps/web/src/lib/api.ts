@@ -131,7 +131,7 @@ export function createApiClient(opts: ApiClientOptions) {
   }
 
   return {
-    startOtp: (phone: string) => call<{ challengeId: string }>('POST', '/auth/otp/start', { phone, channel: 'WEB' }),
+    startOtp: (phone: string) => call<{ challengeId: string; demoCode?: string }>('POST', '/auth/otp/start', { phone, channel: 'WEB' }),
     verifyOtp: (challengeId: string, code: string) => call<{ token: string; expiresAt: string }>('POST', '/auth/otp/verify', { challengeId, code }),
     createDraft: (form: DraftForm) => call<WalletView>('POST', '/wallets', draftBody(form)),
     wallet: (id: string) => call<WalletView>('GET', `/wallets/${encodeURIComponent(id)}`),

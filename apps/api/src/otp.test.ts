@@ -1,7 +1,8 @@
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DevFileOtpProvider, MockOtpProvider } from '@chema/core';
+import { createCoreServices, DemoFixedOtpProvider, DevFileOtpProvider, ephemeralSecrets, MemoryBlobStore, MockMalwareScanner, MockOtpProvider } from '@chema/core';
+import { migratedTestDb } from '@chema/shared/testing';
 import { describe, expect, it } from 'vitest';
 import { chooseOtpProvider } from './otp';
 
@@ -14,6 +15,42 @@ describe('OTP provider choice', () => {
     const c = chooseOtpProvider({ CHEMA_DEV_OTP_FILE: '/tmp/x', NODE_ENV: 'production' });
     expect(c.provider).toBeInstanceOf(MockOtpProvider);
     expect(c.warning).toMatch(/ignored/);
+  });
+
+  it('demo fixed code: chosen outside production, refused in production or when malformed', () => {
+    const demo = chooseOtpProvider({ CHEMA_DEMO_OTP_CODE: '123456', NODE_ENV: 'development' });
+    expect(demo.provider).toBeInstanceOf(DemoFixedOtpProvider);
+    expect(demo.warning).toMatch(/DEMO ONLY/);
+    const prod = chooseOtpProvider({ CHEMA_DEMO_OTP_CODE: '123456', NODE_ENV: 'production' });
+    expect(prod.provider).toBeInstanceOf(MockOtpProvider);
+    expect(prod.warning).toMatch(/not allowed with NODE_ENV=production/);
+    expect(chooseOtpProvider({ CHEMA_DEMO_OTP_CODE: '12ab' }).provider).toBeInstanceOf(MockOtpProvider);
+  });
+
+  it('demo fixed code signs a customer in with 123456; a wrong code still fails', async () => {
+    const db = await migratedTestDb();
+    try {
+      const core = createCoreServices({ db, secrets: ephemeralSecrets(), otp: new DemoFixedOtpProvider('123456'), blobs: new MemoryBlobStore(), scanner: new MockMalwareScanner() });
+      const a = await core.auth.startLogin({ phone: '+263771000009', channel: 'WEB' });
+      expect(a.demoCode).toBe('123456'); // shown by the demo UI
+      await expect(core.auth.verifyLogin({ challengeId: a.challengeId, code: '000000' })).rejects.toThrow();
+      const b = await core.auth.startLogin({ phone: '+263771000010', channel: 'WEB' });
+      const s = await core.auth.verifyLogin({ challengeId: b.challengeId, code: '123456' });
+      expect(s.token).toEqual(expect.any(String));
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('never returns a demo code with a real (non-demo) provider', async () => {
+    const db = await migratedTestDb();
+    try {
+      const core = createCoreServices({ db, secrets: ephemeralSecrets(), otp: new MockOtpProvider(), blobs: new MemoryBlobStore(), scanner: new MockMalwareScanner() });
+      const a = await core.auth.startLogin({ phone: '+263771000011', channel: 'WEB' });
+      expect(Object.keys(a)).toEqual(['challengeId']);
+    } finally {
+      await db.close();
+    }
   });
 
   it('dev file provider appends one JSON line per code to the file', async () => {

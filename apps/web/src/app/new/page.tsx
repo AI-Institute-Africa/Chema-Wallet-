@@ -1,8 +1,9 @@
 'use client';
 // Create a private draft wallet. Nothing is public until community checks pass.
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, type DraftForm } from '../../lib/api';
+import { demoDraft, isDemo } from '../../lib/demo';
 import { api } from '../../lib/session';
 
 const EMPTY: DraftForm = {
@@ -21,6 +22,13 @@ export default function NewWallet() {
   const [form, setForm] = useState<DraftForm>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [demo, setDemo] = useState(false);
+  // Demo sessions only (see lib/demo.ts): start from sample details instead of a blank form.
+  useEffect(() => {
+    if (!isDemo()) return;
+    setForm(demoDraft());
+    setDemo(true);
+  }, []);
   const set = (k: keyof DraftForm) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
   async function onSubmit(e: FormEvent) {
@@ -43,6 +51,14 @@ export default function NewWallet() {
       <h1>Start a funeral wallet</h1>
       <p className="muted">This creates a private draft. Only you can see it until our community checks pass.</p>
       <form className="card" onSubmit={onSubmit}>
+        {demo && (
+          <p className="hint" role="note">
+            Demo mode: sample details are filled in. Change anything you like.{' '}
+            <button type="button" className="secondary small" onClick={() => { setForm(EMPTY); setDemo(false); }}>
+              Clear
+            </button>
+          </p>
+        )}
         <label htmlFor="name">Full name of the person who passed away</label>
         <input id="name" required maxLength={200} value={form.deceasedName} onChange={set('deceasedName')} />
         <label htmlFor="dod">Date of death</label>

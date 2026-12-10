@@ -7,6 +7,8 @@ export type OtpDelivery = 'SMS' | 'WHATSAPP';
 export interface OtpProvider {
   /** Deliver a one-time code. Failure must not change any transaction state. */
   send(to: { phoneE164: string; via: OtpDelivery }, code: string): Promise<void>;
+  /** DEMO ONLY: every code issued is this value instead of a random one (see DemoFixedOtpProvider). */
+  readonly fixedCode?: string;
 }
 
 /** Test/dev provider: keeps codes in memory so tests can read them. */
@@ -40,6 +42,22 @@ export class DevFileOtpProvider implements OtpProvider {
     const { appendFile } = await import('node:fs/promises');
     const line = JSON.stringify({ ts: new Date().toISOString(), phone: to.phoneE164, via: to.via, code });
     await appendFile(this.path, `${line}\n`, { mode: 0o600 });
+  }
+}
+
+/**
+ * DEMO / LOCAL ONLY: every sign-in and step-up code is the same known value
+ * (e.g. 123456) and nothing is delivered. Anyone who knows a phone number can
+ * sign in as that person, so the API refuses it when NODE_ENV=production
+ * (apps/api/src/otp.ts). Attempt limits and expiry still apply.
+ */
+export class DemoFixedOtpProvider implements OtpProvider {
+  constructor(readonly fixedCode: string) {
+    if (!/^[0-9]{6}$/.test(fixedCode)) throw new Error('demo OTP code must be 6 digits');
+  }
+
+  async send(): Promise<void> {
+    // Nothing is delivered: the code is known in advance.
   }
 }
 

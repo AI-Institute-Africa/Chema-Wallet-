@@ -1,7 +1,7 @@
 // Which OTP provider the running API uses. Real SMS/WhatsApp delivery is D16;
 // until then codes go nowhere (MockOtpProvider), unless a developer opts in to
 // CHEMA_DEV_OTP_FILE on a non-production process.
-import { DevFileOtpProvider, MockOtpProvider, type OtpProvider } from '@chema/core';
+import { DemoFixedOtpProvider, DevFileOtpProvider, MockOtpProvider, type OtpProvider } from '@chema/core';
 
 export interface OtpChoice {
   provider: OtpProvider;
@@ -9,6 +9,15 @@ export interface OtpChoice {
 }
 
 export function chooseOtpProvider(env: Record<string, string | undefined>): OtpChoice {
+  // Demo: one known code for every sign-in / step-up. Never in production.
+  const demo = env['CHEMA_DEMO_OTP_CODE']?.trim();
+  if (demo && env['NODE_ENV'] === 'production') {
+    return { provider: new MockOtpProvider(), warning: 'CHEMA_DEMO_OTP_CODE ignored: not allowed with NODE_ENV=production; OTP delivery is a MOCK' };
+  }
+  if (demo) {
+    if (!/^[0-9]{6}$/.test(demo)) return { provider: new MockOtpProvider(), warning: 'CHEMA_DEMO_OTP_CODE ignored: must be 6 digits; OTP delivery is a MOCK' };
+    return { provider: new DemoFixedOtpProvider(demo), warning: `DEMO ONLY: every sign-in and step-up code is ${demo}; anyone with a phone number can sign in as that person` };
+  }
   const file = env['CHEMA_DEV_OTP_FILE'];
   if (file && env['NODE_ENV'] === 'production') {
     return { provider: new MockOtpProvider(), warning: 'CHEMA_DEV_OTP_FILE ignored: not allowed with NODE_ENV=production; OTP delivery is a MOCK' };

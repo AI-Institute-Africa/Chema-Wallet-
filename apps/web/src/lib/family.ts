@@ -437,7 +437,7 @@ export function createFamilyClient(opts: { baseUrl: string; token?: () => string
   const w = (id: string) => `/wallets/${s(id)}`;
 
   return {
-    stepUpStart: (target: StepUpTarget) => call<{ challengeId: string }>('POST', '/auth/step-up/start', target),
+    stepUpStart: (target: StepUpTarget) => call<{ challengeId: string; demoCode?: string }>('POST', '/auth/step-up/start', target),
     stepUpVerify: (challengeId: string, code: string) => call<{ stepUpToken: string; expiresAt: string }>('POST', '/auth/step-up/verify', { challengeId, code }),
 
     funds: (id: string) => call<FundsView>('GET', `${w(id)}/funds`),
