@@ -27,6 +27,19 @@ services:
       timeout: 3s
       retries: 20
 
+  # One-shot: apply db/migrations, then exit. api and worker wait for it.
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["node", "--import", "tsx", "packages/shared/src/db/cli.ts"]
+    environment:
+      DATABASE_URL: postgres://chema:${POSTGRES_PASSWORD:-change-me}@postgres:5432/chema
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   # api + worker need CHEMA_AUTH_SECRET and CHEMA_DATA_KEY in .env (see
   # .env.example). Without them the api serves health routes only and the
   # worker exits with an error: there are no built-in default keys, by design.
@@ -46,13 +59,12 @@ services:
     ports:
       - "7600:7600"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 
-  # Outbox relay + job consumer (document scan/purge). Starts after the api,
-  # which applies migrations on boot.
+  # Outbox relay + job consumer (document scan/purge). Starts after migrations.
   worker:
     build:
       context: .
@@ -62,8 +74,10 @@ services:
     volumes:
       - blobs:/data/blobs
     depends_on:
-      api:
-        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:

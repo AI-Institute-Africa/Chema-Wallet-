@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { en } from './en';
-import { LOCALES, MissingMessageError, catalogues, placeholdersOf, t, type MessageKey } from './index';
+import { LOCALES, MissingMessageError, formatDate, catalogues, placeholdersOf, t, type MessageKey } from './index';
 
 describe('i18n', () => {
   it('interpolates params', () => {
@@ -26,5 +26,13 @@ describe('i18n', () => {
       expect(Object.keys(en)).toContain(key);
       expect(placeholdersOf(template ?? '')).toEqual(placeholdersOf(en[key as MessageKey]));
     }
+  });
+});
+
+describe('formatDate', () => {
+  it('shows a plain date as written and a timestamp on the Harare calendar', () => {
+    expect(formatDate('2026-11-04')).toBe('4 November 2026');
+    expect(formatDate('2026-11-01T23:30:00Z')).toBe('2 November 2026'); // 01:30 in Harare
+    expect(formatDate('not a date')).toBe('not a date');
   });
 });

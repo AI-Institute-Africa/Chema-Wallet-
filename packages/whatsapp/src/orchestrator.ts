@@ -24,7 +24,7 @@ import {
 import { linkToken, type ContributionService } from '@chema/contributions';
 import type { ClaimsService } from '@chema/fidelity';
 import { PAYOUT_PURPOSES, type PayoutPurpose, type PayoutService } from '@chema/payouts';
-import { format, money, t, type Currency, type Locale, type MessageKey, type SqlClient } from '@chema/shared';
+import { format, hasMessage, money, t, type Currency, type Locale, type MessageKey, type SqlClient } from '@chema/shared';
 import { REPORT_CATEGORIES, type ReportCategory, type WalletCommands } from '@chema/wallet';
 import { FAQ, PORTAL_ONLY, humanSignal, matchFaq, type Assistant } from './faq';
 import type { ConvData, Conversation, OfferReason } from './store';
@@ -110,7 +110,25 @@ type MenuItem =
   | 'CREATE_DRAFT'
   | 'PAYOUT'
   | 'PAYOUT_STATUS'
+  | 'CLAIM_STATUS'
+  | 'STATEMENT'
+  | 'DISPUTE'
+  | 'INVITE_APPROVER'
   | 'SIGNOUT';
+
+/** Family actions that first need a wallet chosen. */
+type WalletAction = 'CLAIM' | 'STATEMENT' | 'DISPUTE' | 'INVITE';
+
+/** Disputes a family member may raise from chat (fraud reports use REPORT). */
+const CHAT_DISPUTES = ['PAYMENT_DISPUTE', 'AUTHORITY_DISPUTE'] as const;
+const DISPUTE_LABEL: Record<(typeof CHAT_DISPUTES)[number], MessageKey> = {
+  PAYMENT_DISPUTE: 'wa.dispute.type.payment',
+  AUTHORITY_DISPUTE: 'wa.dispute.type.authority',
+};
+
+/** Web pages a PORTAL hand-off may continue to (the web app re-checks the same list). */
+export const HANDOFF_PAGES = ['claim', 'transactions', 'mandate', 'cases'] as const;
+export type HandoffPage = (typeof HANDOFF_PAGES)[number];
 
 const MENU_LABEL: Record<MenuItem, MessageKey> = {
   CONTRIBUTE: 'wa.menu.contribute',
@@ -124,11 +142,15 @@ const MENU_LABEL: Record<MenuItem, MessageKey> = {
   CREATE_DRAFT: 'wa.menu.create_draft',
   PAYOUT: 'wa.menu.payout',
   PAYOUT_STATUS: 'wa.menu.payout_status',
+  CLAIM_STATUS: 'wa.menu.claim_status',
+  STATEMENT: 'wa.menu.statement',
+  DISPUTE: 'wa.menu.dispute',
+  INVITE_APPROVER: 'wa.menu.invite_approver',
   SIGNOUT: 'wa.menu.signout',
 };
 
 const PUBLIC_MENU: MenuItem[] = ['CONTRIBUTE', 'RECEIPTS', 'REPORT', 'HELP', 'HUMAN', 'LANGUAGE', 'SIGNIN'];
-const FAMILY_MENU: MenuItem[] = ['CONTRIBUTE', 'RECEIPTS', 'REPORT', 'HELP', 'HUMAN', 'LANGUAGE', 'MY_WALLETS', 'CREATE_DRAFT', 'PAYOUT', 'PAYOUT_STATUS', 'SIGNOUT'];
+const FAMILY_MENU: MenuItem[] = ['CONTRIBUTE', 'RECEIPTS', 'REPORT', 'HELP', 'HUMAN', 'LANGUAGE', 'MY_WALLETS', 'CREATE_DRAFT', 'PAYOUT', 'PAYOUT_STATUS', 'CLAIM_STATUS', 'STATEMENT', 'DISPUTE', 'INVITE_APPROVER', 'SIGNOUT'];
 
 const REPORT_LABEL: Record<ReportCategory, MessageKey> = {
   FAKE_DEATH: 'wa.report.fake_death',
@@ -323,6 +345,12 @@ export class Orchestrator {
         return this.payout(turn, text);
       case 'PS_WALLET':
         return this.payoutStatus(turn, text);
+      case 'W_PICK':
+        return this.walletPicked(turn, text);
+      case 'X_TYPE':
+      case 'X_SUMMARY':
+      case 'X_CONFIRM':
+        return this.dispute(turn, text);
       default:
         turn.go('MENU');
         return this.menu(turn);
@@ -470,6 +498,14 @@ export class Orchestrator {
         return this.payoutStart(turn);
       case 'PAYOUT_STATUS':
         return this.payoutStatusStart(turn);
+      case 'CLAIM_STATUS':
+        return this.pickWallet(turn, 'CLAIM');
+      case 'STATEMENT':
+        return this.pickWallet(turn, 'STATEMENT');
+      case 'DISPUTE':
+        return this.pickWallet(turn, 'DISPUTE');
+      case 'INVITE_APPROVER':
+        return this.pickWallet(turn, 'INVITE');
     }
   }
 
@@ -938,6 +974,133 @@ export class Orchestrator {
     turn.outcome = 'PAYOUTS';
   }
 
+  // ── Family: claim status, statement, disputes, approvers ───────────────────
+
+  private async pickWallet(turn: Turn, next: WalletAction): Promise<void> {
+    const actor = this.needActor(turn);
+    if (!actor) return;
+    const mine = await this.familyWallets(actor, ['ADMIN', 'APPROVER']);
+    if (mine.length === 0) {
+      turn.say('wa.wallets.none');
+      turn.go('MENU');
+      turn.outcome = 'WALLETS_NONE';
+      return;
+    }
+    if (mine.length === 1 && mine[0]) return this.onWallet(turn, actor, next, mine[0].id);
+    const names: string[] = [];
+    for (const m of mine) names.push((await this.d.bus.execute(this.d.wallets.view, { walletId: m.id }, { actor })).deceasedName);
+    turn.setForm('W_PICK', { next }, mine.map((m) => m.id));
+    turn.say('wa.wallets.choose');
+    turn.list(names);
+  }
+
+  private async walletPicked(turn: Turn, text: string): Promise<void> {
+    const actor = this.needActor(turn);
+    if (!actor) return;
+    const options = turn.data.options ?? [];
+    const i = pick(text, options.length);
+    if (i === null) return this.reask(turn, 'wa.choose_number');
+    const next = (turn.form()['next'] ?? 'CLAIM') as WalletAction;
+    return this.onWallet(turn, actor, next, options[i] ?? '');
+  }
+
+  private portalLink(turn: Turn, actor: Actor, walletId: string, page: HandoffPage): string {
+    return this.handoff(turn, 'PORTAL', { walletId, page }, actor.sessionId ?? null);
+  }
+
+  private async onWallet(turn: Turn, actor: Actor, next: WalletAction, walletId: string): Promise<void> {
+    const minutes = String(WA_LIMITS.handoffTtlMs / 60_000);
+    switch (next) {
+      case 'CLAIM': {
+        turn.go('MENU');
+        if (!this.d.claims) {
+          turn.say('wa.claim.unavailable');
+          turn.outcome = 'CLAIM_UNAVAILABLE';
+          return;
+        }
+        const funds = await this.d.claims.funds(actor, walletId);
+        turn.say(benefitKey(funds.benefit.status));
+        if (funds.benefit.statusUpdating) turn.say('funds.benefit.status_updating');
+        turn.say('wa.claim.separate');
+        // Missing documents or no link yet: the claim page (login required) takes uploads.
+        if (funds.benefit.status === 'CLAIM_MORE_INFO' || funds.benefit.status === 'NOT_LINKED') {
+          turn.say('wa.claim.link', { minutes, link: this.portalLink(turn, actor, walletId, 'claim') });
+        }
+        turn.outcome = `CLAIM_${funds.benefit.status}`;
+        return;
+      }
+      case 'STATEMENT': {
+        turn.go('MENU');
+        if (this.d.claims) {
+          const funds = await this.d.claims.funds(actor, walletId);
+          turn.list(
+            funds.lines.map((l) =>
+              turn.tr('wa.statement.line', {
+                label: turn.tr(l.labelKey as MessageKey),
+                received: format(l.settled),
+                paid: format(l.paid),
+                available: format(l.available),
+              }),
+            ),
+          );
+        }
+        turn.say('wa.statement.link', { minutes, link: this.portalLink(turn, actor, walletId, 'transactions') });
+        turn.outcome = 'STATEMENT';
+        return;
+      }
+      case 'INVITE': {
+        // Adding an approver needs authority evidence and a one-time code: web only.
+        turn.go('MENU');
+        turn.say('wa.invite.link', { minutes, link: this.portalLink(turn, actor, walletId, 'mandate') });
+        turn.outcome = 'HANDOFF_MANDATE';
+        return;
+      }
+      case 'DISPUTE': {
+        turn.setForm('X_TYPE', { walletId }, [...CHAT_DISPUTES]);
+        turn.say('wa.dispute.type');
+        turn.list(CHAT_DISPUTES.map((d) => turn.tr(DISPUTE_LABEL[d])));
+        return;
+      }
+    }
+  }
+
+  private async dispute(turn: Turn, text: string): Promise<void> {
+    const actor = this.needActor(turn);
+    if (!actor) return;
+    const f = turn.form();
+    switch (turn.state) {
+      case 'X_TYPE': {
+        const i = pick(text, CHAT_DISPUTES.length);
+        if (i === null) return this.reask(turn, 'wa.choose_number');
+        turn.setForm('X_SUMMARY', { type: CHAT_DISPUTES[i] ?? 'PAYMENT_DISPUTE' });
+        turn.say('wa.dispute.summary');
+        return;
+      }
+      case 'X_SUMMARY': {
+        const summary = text.replace(/\s+/g, ' ').trim();
+        if (summary.length < 10 || summary.length > 1000) return this.reask(turn, 'wa.dispute.summary');
+        turn.setForm('X_CONFIRM', { summary });
+        const type = (f['type'] ?? 'PAYMENT_DISPUTE') as (typeof CHAT_DISPUTES)[number];
+        turn.say(type === 'AUTHORITY_DISPUTE' ? 'wa.dispute.confirm_authority' : 'wa.dispute.confirm_payment');
+        return;
+      }
+      case 'X_CONFIRM': {
+        if (isNo(text)) {
+          turn.say('wa.cancelled');
+          return this.menu(turn);
+        }
+        if (!isYes(text)) return this.reask(turn, 'wa.yes_no');
+        const type = (f['type'] ?? 'PAYMENT_DISPUTE') as (typeof CHAT_DISPUTES)[number];
+        // Same command (authorisation, holds, SLA) as the web cases page.
+        const c = await this.d.payouts.run(actor, this.d.payouts.governance.open, { walletId: f['walletId'] ?? '', type, summary: f['summary'] ?? '' });
+        turn.go('MENU');
+        turn.say('wa.dispute.opened', { ref: c.id.slice(0, 8).toUpperCase() });
+        turn.outcome = `DISPUTE_OPENED_${type}`;
+        return;
+      }
+    }
+  }
+
   // ── Fallbacks ──────────────────────────────────────────────────────────────
 
   private fail(turn: Turn, err: unknown): void {
@@ -958,6 +1121,24 @@ export class Orchestrator {
       // Integration down: say so, point at the web, keep nothing half-done.
       turn.say('wa.down', { link: this.d.publicBaseUrl });
       turn.outcome = 'INTEGRATION_DOWN';
+    }
+  }
+}
+
+/** Benefit status → plain-words message (same wording as the web funds page). */
+export function benefitKey(status: string): MessageKey {
+  switch (status) {
+    case 'NOT_LINKED':
+      return 'funds.benefit.not_linked';
+    case 'CLAIM_DECLINED':
+      return 'funds.benefit.declined';
+    case 'ROUTE_BLOCKED':
+      return 'funds.benefit.route_blocked';
+    case 'PAYMENT_PENDING':
+      return 'funds.benefit.payment_pending';
+    default: {
+      const key = `fam.benefit.${status.toLowerCase()}`;
+      return hasMessage(key) ? key : 'funds.benefit.status_updating';
     }
   }
 }

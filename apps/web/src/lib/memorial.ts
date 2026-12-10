@@ -1,6 +1,6 @@
 // Display helpers for the memorial page (UI redesign 2026-11-11). Pure, no
 // floats: money stays in minor-unit strings / bigint end to end.
-import { t } from '@chema/shared/i18n';
+import { formatDate, t } from '@chema/shared/i18n';
 import type { MoneyJSON } from './public';
 
 /** "145000" USD → "$1,450"; "145050" → "$1,450.50"; ZWG → "ZiG 1,450". Display only. */
@@ -60,7 +60,7 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
   if (h < 24) return t('time.hours', { n: String(h) });
   const d = Math.trunc(h / 24);
   if (d < 7) return t('time.days', { n: String(d) });
-  return at.toISOString().slice(0, 10);
+  return formatDate(iso);
 }
 
 export const RAIL_NAMES: Record<string, string> = { ECOCASH: 'EcoCash', ONEMONEY: 'OneMoney', CARD: 'Card' };

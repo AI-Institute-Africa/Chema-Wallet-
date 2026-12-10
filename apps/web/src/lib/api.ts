@@ -35,6 +35,7 @@ export interface WalletView {
   funeralLocation: string;
   currency: 'USD' | 'ZWG';
   targetMinor: string | null;
+  description?: string | null;
   verifiedAt: string | null;
   badge: Badge | null;
   publicSlug: string | null;
@@ -145,6 +146,9 @@ export function createApiClient(opts: ApiClientOptions) {
     appeal: (id: string, reason: string) => call<{ caseId: string; status: WalletStatus }>('POST', `/wallets/${encodeURIComponent(id)}/appeal`, { reason }),
     /** UI redesign: the admin changes or clears the target (minor units as a string). */
     updateTarget: (id: string, targetMinor: string | null) => call<WalletView>('PUT', `/wallets/${encodeURIComponent(id)}/target`, { targetMinor }),
+    /** Memorial description (moderated on save; 409 lists what to change in `missing`). */
+    updateDescription: (id: string, description: string | null) =>
+      call<{ description: string | null }>('PUT', `/wallets/${encodeURIComponent(id)}/description`, { description }),
     /** Memorial photo: upload (scanned by the worker), then set once the scan is clean. */
     uploadPhoto: (id: string, contentType: 'image/jpeg' | 'image/png', bytes: Uint8Array) =>
       call<{ id: string }>('POST', `/wallets/${encodeURIComponent(id)}/photo`, { contentType, dataBase64: bytesToBase64(bytes) }),

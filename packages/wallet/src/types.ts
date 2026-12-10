@@ -144,6 +144,8 @@ export interface FraudFlagView {
 
 /** The private wallet view (family, assigned staff). */
 export interface WalletView {
+  /** Family-written memorial text (moderated on save), or null. */
+  description: string | null;
   id: string;
   status: WalletStatus;
   deceasedName: string;

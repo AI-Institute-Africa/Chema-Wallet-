@@ -475,6 +475,23 @@ describe('§O SLA thresholds from config (D09: recon.exception_sla_hours.*, case
     expect(await t.h.db.transaction((tx) => exceptionSlaHours(tx, t.h.flags))).toEqual({ HIGH: 24, MEDIUM: 72, LOW: 168 });
   });
 
+  it('verification SLA: unset ⇒ nothing escalates; set ⇒ an overdue undecided case is marked once', async () => {
+    const admin = await t.h.customer();
+    const walletId = await t.draft(admin.actor);
+    await t.fullEvidence(admin.actor, walletId);
+    const { caseId } = await t.h.bus.execute(t.w.submit, { walletId }, { actor: admin.actor });
+    t.h.advance(100 * HOUR);
+    expect((await t.payouts.sweep()).verificationsEscalated).toBe(0);
+    await t.h.flags.set('verification.sla_hours', 48, ADMIN, 'D05 agreed: decide within 48 hours');
+    expect((await t.payouts.sweep()).verificationsEscalated).toBe(1);
+    expect((await t.payouts.sweep()).verificationsEscalated).toBe(0); // once only
+    const { rows } = await t.h.db.query<{ escalation_note: string; outcome: string | null }>('SELECT escalation_note, outcome FROM verification_case WHERE id = $1', [caseId]);
+    expect(rows[0]).toEqual({ escalation_note: 'SLA_BREACHED', outcome: null }); // still a verifier's decision
+    const fa = await t.fidelityAdmin();
+    const q = await t.h.bus.execute(t.w.queue, {}, { actor: fa.actor });
+    expect(q.find((x) => x.caseId === caseId)).toMatchObject({ overdue: true, escalatedAt: expect.any(String) });
+  });
+
   it('a configured case SLA re-bases open cases and sets the next window after escalation', async () => {
     const w = await setup(10_00n);
     await t.h.flags.set('case.sla_hours.provider_dispute', 2, ADMIN, 'D09 agreed: provider disputes within 2 hours');

@@ -2,7 +2,7 @@
 // claim, funds, payees, payouts, cases and closure screens. No rules here:
 // the API authorises and validates every call; these helpers only choose
 // which catalogue message to show. Money stays `{minor: string, ccy}`.
-import { catalogues, t, type MessageKey } from '@chema/shared/i18n';
+import { catalogues, formatDate, t, type MessageKey } from '@chema/shared/i18n';
 import { ApiError, bytesToBase64, majorToMinor, type Fetch } from './api';
 import type { MoneyJSON } from './public';
 
@@ -349,13 +349,67 @@ export function newIdempotencyKey(): string {
 }
 
 export function shortDate(iso: string): string {
-  return iso.slice(0, 10);
+  return formatDate(iso);
 }
 
 // ── Client ──────────────────────────────────────────────────────────────────
 
+/** Own full ID check (contributors above the light ceiling). */
+export interface KycCheck {
+  id: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  submittedAt: string;
+  decidedAt: string | null;
+  reasonCode: 'ID_VERIFIED' | 'ID_UNREADABLE' | 'ID_MISMATCH' | 'ID_EXPIRED' | 'OTHER' | null;
+}
+
+/** Message key for the latest check (newest first), or the "none yet" key. */
+export function kycStatusKey(checks: readonly KycCheck[]): 'kyc.status.none' | 'kyc.status.pending' | 'kyc.status.approved' | 'kyc.status.rejected' {
+  const latest = checks[0];
+  if (!latest) return 'kyc.status.none';
+  return latest.status === 'PENDING' ? 'kyc.status.pending' : latest.status === 'APPROVED' ? 'kyc.status.approved' : 'kyc.status.rejected';
+}
+
+export const MANDATE_KINDS = ['ADD_APPROVER', 'REMOVE_APPROVER', 'REPLACE_ADMIN'] as const;
+export type MandateKind = (typeof MANDATE_KINDS)[number];
+
+export interface MandateChange {
+  id: string;
+  walletId: string;
+  kind: MandateKind;
+  status: 'PENDING' | 'EXECUTED' | 'REJECTED' | 'CANCELLED';
+  approvalId: string;
+  approval: 'PENDING' | 'APPROVED' | 'REJECTED';
+  verifier: 'PENDING' | 'APPROVED' | 'REJECTED';
+  newAdminPerson: string | null;
+  approverPerson: string | null;
+  requestedBy: string;
+}
+
+export interface WalletPerson {
+  personId: string;
+  name: string | null;
+  roles: string[];
+}
+
+/** The step-up action a mandate change needs (same split as the server matrix). */
+export function mandateAction(kind: MandateKind): 'wallet.replace_admin' | 'mandate.change' {
+  return kind === 'REPLACE_ADMIN' ? 'wallet.replace_admin' : 'mandate.change';
+}
+
+/** What the signed-in person may do with a change (a hint: the server decides). */
+export function mandateActions(c: MandateChange, me: string): { decide: boolean; execute: boolean; escalate: boolean } {
+  const open = c.status === 'PENDING';
+  const mine = c.requestedBy === me;
+  return {
+    decide: open && !mine && c.approval === 'PENDING',
+    execute: open && mine && c.approval === 'APPROVED' && c.verifier === 'APPROVED',
+    escalate: open && mine && c.approval === 'PENDING',
+  };
+}
+
 export interface StepUpTarget {
-  action: 'payout.request' | 'wallet.change_payout_destination';
+  action: 'payout.request' | 'wallet.change_payout_destination' | 'wallet.replace_admin' | 'mandate.change';
   subjectType: 'wallet';
   subjectId: string;
 }
@@ -392,7 +446,7 @@ export function createFamilyClient(opts: { baseUrl: string; token?: () => string
       call<{ outcome: LookupOutcome; policyNo: string | null; linkable: boolean }>('POST', `${w(id)}/claim/lookup`, ident),
     linkClaim: (id: string, recipientPersonId: string, recipientIdNumber: string) =>
       call<ClaimView>('POST', `${w(id)}/claim`, { recipientPersonId, recipientIdNumber }),
-    uploadDocument: (walletId: string, cls: 'DEATH_EVIDENCE' | 'ID' | 'OTHER', contentType: string, bytes: Uint8Array) =>
+    uploadDocument: (walletId: string, cls: 'DEATH_EVIDENCE' | 'ID' | 'MANDATE' | 'OTHER', contentType: string, bytes: Uint8Array) =>
       call<{ id: string }>('POST', '/documents', { class: cls, contentType, dataBase64: bytesToBase64(bytes), walletId }),
     claimEvidence: (id: string, documentIds: string[]) => call<unknown>('POST', `${w(id)}/claim/evidence`, { documentIds }),
 
@@ -421,6 +475,23 @@ export function createFamilyClient(opts: { baseUrl: string; token?: () => string
     cases: (id: string) => call<CaseView[]>('GET', `${w(id)}/cases`),
     openCase: (id: string, type: (typeof OPENABLE_CASE_TYPES)[number], summary: string) => call<CaseView>('POST', `${w(id)}/cases`, { type, summary }),
     caseView: (caseId: string) => call<CaseView>('GET', `/cases/${s(caseId)}`),
+
+    me: () => call<{ personId: string }>('GET', '/me'),
+    /** Own ID document (not linked to a wallet): the full contributor ID check. */
+    uploadOwnId: (contentType: string, bytes: Uint8Array) =>
+      call<{ id: string }>('POST', '/documents', { class: 'ID', contentType, dataBase64: bytesToBase64(bytes) }),
+    kycChecks: async () => (await call<{ checks: KycCheck[] }>('GET', '/me/kyc')).checks,
+    submitKyc: (documentId: string, idNumber: string, fullName: string) => call<KycCheck>('POST', '/me/kyc', { documentId, idNumber, fullName }),
+    people: async (id: string) => (await call<{ people: WalletPerson[] }>('GET', `${w(id)}/people`)).people,
+    mandateChanges: (id: string) => call<MandateChange[]>('GET', `${w(id)}/mandate-changes`),
+    requestMandateChange: (
+      id: string,
+      body: { kind: MandateKind; newAdminPhone?: string; approverPhone?: string; approverPersonId?: string; reason: string; evidenceDocs: string[] },
+      stepUpToken: string,
+    ) => call<MandateChange>('POST', `${w(id)}/mandate-changes`, body, stepUp(stepUpToken)),
+    decideApproval: (approvalId: string, decision: 'APPROVED' | 'REJECTED') => call<unknown>('POST', `/approvals/${s(approvalId)}/decision`, { decision }),
+    escalateApproval: (approvalId: string, reason: string) => call<unknown>('POST', `/approvals/${s(approvalId)}/escalate`, { reason }),
+    executeMandateChange: (changeId: string) => call<MandateChange>('POST', `/mandate-changes/${s(changeId)}/execute`),
 
     closure: (id: string) => call<ClosureCheck>('GET', `${w(id)}/closure`),
     startClose: (id: string, reasonCode: ClosureReason, note?: string) =>

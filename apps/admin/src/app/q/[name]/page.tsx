@@ -5,13 +5,15 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { api, explain } from '../../../lib/api';
+import { api, explain, openFile } from '../../../lib/api';
 import { subjectHref } from '../../../lib/portal';
 import { askReason, Shell, Table, useLoad } from '../../../lib/ui';
 
 type Row = Record<string, unknown>;
 
 const CHECKLIST = ['DEATH_EVIDENCE_VALID', 'ADMIN_IDENTITY_MATCHES', 'MANDATE_SHOWS_AUTHORITY', 'DETAILS_CONSISTENT', 'FRAUD_FLAGS_REVIEWED'] as const;
+const AML_DISMISS = ['EXPLAINED_BY_FAMILY_EVENT', 'KNOWN_GROUP_COLLECTION', 'FALSE_MATCH', 'DUPLICATE_ALERT', 'OTHER'];
+const KYC_REJECT = ['ID_UNREADABLE', 'ID_MISMATCH', 'ID_EXPIRED', 'OTHER'];
 const REASONS = ['EVIDENCE_SUFFICIENT', 'MISSING_EVIDENCE', 'IDENTITY_MISMATCH', 'AUTHORITY_NOT_SHOWN', 'EVIDENCE_NOT_AUTHENTIC', 'DETAILS_INCONSISTENT', 'DUPLICATE_WALLET', 'OTHER'];
 
 interface QueueDef {
@@ -62,6 +64,20 @@ const QUEUES: Record<string, QueueDef> = {
     rows: arr,
     columns: ['walletId', 'scope', 'sourceKind', 'amountMinor', 'currency', 'reasonCode', 'ownerId', 'reviewAt', 'overdue', 'pendingReleaseApproval'],
     help: 'Overdue = past its review date. Release is dual: request it, a different person approves it in Approvals, then you execute it here with the approval id.',
+  },
+  aml: {
+    title: 'AML alerts',
+    path: '/admin/queues/aml?status=OPEN',
+    rows: arr,
+    columns: ['rule', 'severity', 'subjectType', 'walletId', 'facts', 'openedAt'],
+    help: 'Rules and screening only raise alerts: nothing here moves or blocks money. Dismiss with a reason, or escalate to the MLRO with their reference. Any hold or report is a separate, human, dual-approved step.',
+  },
+  kyc: {
+    title: 'Contributor ID checks',
+    path: '/admin/queues/kyc',
+    rows: arr,
+    columns: ['fullName', 'status', 'submittedAt'],
+    help: 'Compare the ID image with the name given. You cannot decide your own check. The ID number is never stored, only a keyed hash.',
   },
   support: { title: 'Support hand-offs', path: '/admin/queues/support', rows: arr, columns: ['ref', 'reason', 'status', 'createdAt', 'lastInboundAt', 'signedIn', 'wallets'] },
   failures: {
@@ -186,6 +202,52 @@ export default function QueuePage() {
             ))}
           </>
         ) : null;
+      case 'aml':
+        return (
+          <>
+            <button
+              className="small secondary"
+              onClick={() => {
+                const reasonCode = window.prompt(`Dismiss reason: ${AML_DISMISS.join(', ')}`)?.trim().toUpperCase();
+                if (!reasonCode) return;
+                if (!AML_DISMISS.includes(reasonCode)) return setMsg(`Use one of: ${AML_DISMISS.join(', ')}.`);
+                const note = askReason('Why is this alert explained?');
+                if (note) void act(() => api.post(`/admin/aml/${id}/decision`, { outcome: 'DISMISSED', reasonCode, note }), 'Alert dismissed.');
+              }}
+            >
+              Dismiss
+            </button>{' '}
+            <button
+              className="small"
+              onClick={() => {
+                const externalRef = window.prompt('MLRO case reference')?.trim();
+                const note = externalRef ? askReason('Why escalate?') : null;
+                if (externalRef && note) void act(() => api.post(`/admin/aml/${id}/decision`, { outcome: 'ESCALATED', externalRef, note }), 'Escalated to the MLRO.');
+              }}
+            >
+              Escalate
+            </button>
+          </>
+        );
+      case 'kyc':
+        return (
+          <>
+            <button className="small secondary" onClick={() => void openFile(`/admin/kyc/${id}/document`).catch((e: unknown) => setMsg(explain(e)))}>View ID</button>{' '}
+            <button className="small" onClick={() => void act(() => api.post(`/admin/kyc/${id}/decision`, { outcome: 'APPROVED', reasonCode: 'ID_VERIFIED' }), 'ID check approved.')}>Approve</button>{' '}
+            <button
+              className="small secondary"
+              onClick={() => {
+                const reasonCode = window.prompt(`Reject reason: ${KYC_REJECT.join(', ')}`)?.trim().toUpperCase();
+                if (!reasonCode) return;
+                if (!KYC_REJECT.includes(reasonCode)) return setMsg(`Use one of: ${KYC_REJECT.join(', ')}.`);
+                const note = askReason('Tell the contributor what to fix');
+                if (note) void act(() => api.post(`/admin/kyc/${id}/decision`, { outcome: 'REJECTED', reasonCode, note }), 'ID check rejected.');
+              }}
+            >
+              Reject
+            </button>
+          </>
+        );
       case 'verification':
         return <VerificationDecision caseId={id} onDone={(m) => { setMsg(m); reload(); }} />;
       default:

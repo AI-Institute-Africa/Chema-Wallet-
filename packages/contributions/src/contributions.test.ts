@@ -4,7 +4,7 @@ import { getBalances } from '@chema/ledger';
 import { money } from '@chema/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { linkToken } from './keys';
-import { DeterministicModerationRules } from './moderation';
+import { DeterministicModerationRules, DescriptionRefusedError } from './moderation';
 import { createContributionHarness, type ContributionHarness } from './test-support';
 
 let t: ContributionHarness;
@@ -288,6 +288,23 @@ describe('§S / §A 11 — anonymity and privacy are consistent', () => {
     ).rejects.toThrow(/privacy/);
   });
 
+  it('description: the admin words appear on the page; flagged text is refused with reasons', async () => {
+    const { slug, walletId, admin } = await t.publicWallet();
+    expect((await t.contributions.page(slug)).description).toBeNull();
+    const set = (description: string | null, actor = admin.actor) => t!.h.bus.execute(t!.contributions.commands.setDescription, { walletId, description }, { actor });
+    await set('  Baba was a teacher in Chitungwiza for 30 years.\r\nThank you for standing with us.  ');
+    expect((await t.contributions.page(slug)).description).toBe('Baba was a teacher in Chitungwiza for 30 years.\nThank you for standing with us.');
+    const refused = await set('Please send money to my EcoCash number 0772 123 456').catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(DescriptionRefusedError);
+    expect((refused as DescriptionRefusedError).missing).toEqual(expect.arrayContaining(['CONTACT_DETAILS', 'MONEY_REQUEST']));
+    expect((await t.contributions.page(slug)).description).toContain('teacher'); // unchanged
+    await expect(set('x'.repeat(601))).rejects.toThrow(/600/);
+    const stranger = await t.h.customer();
+    await expect(set('Hello from a stranger', stranger.actor)).rejects.toBeInstanceOf(ForbiddenError);
+    await set(null);
+    expect((await t.contributions.page(slug)).description).toBeNull();
+  });
+
   it('photo: needs consent + toggle; withdrawing consent hides it at once', async () => {
     const { slug, walletId, admin } = await t.publicWallet();
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from(String(Date.now()))]);
@@ -306,6 +323,37 @@ describe('§S / §A 11 — anonymity and privacy are consistent', () => {
     await t.h.bus.execute(withdrawConsent, { consentId: rows[0]!.photo_consent_id }, { actor: admin.actor });
     expect((await t.contributions.page(slug)).photoPath).toBeNull();
     await expect(t.contributions.photoDocument(slug)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe('marketing opt-in (off by default, never assumed, withdrawable by link)', () => {
+  it('is not offered, and refused, unless marketing is on AND a notice version is set', async () => {
+    const { slug } = await t.publicWallet();
+    expect((await t.contributions.page(slug)).contribute.marketingNotice).toBeNull();
+    await expect(t.contributions.contribute(t.guest(), t.input(slug, { marketing: { optIn: true, notice: 'mkt-1' } }))).rejects.toThrow(/MARKETING_NOT_OFFERED/);
+    await t.close();
+    t = await createContributionHarness({ 'marketing.enabled': 'true' });
+    const p2 = await t.publicWallet();
+    expect((await t.contributions.page(p2.slug)).contribute.marketingNotice).toBeNull(); // no notice ⇒ no ask
+  });
+
+  it('records the notice seen; a stale notice is refused; withdrawal needs the link and is idempotent', async () => {
+    await t.close();
+    t = await createContributionHarness({ 'marketing.enabled': 'true', 'marketing.notice_version': 'mkt-2027-01' });
+    const { slug } = await t.publicWallet();
+    expect((await t.contributions.page(slug)).contribute.marketingNotice).toBe('mkt-2027-01');
+    await expect(t.contributions.contribute(t.guest(), t.input(slug, { marketing: { optIn: true, notice: 'mkt-2026-01' } }))).rejects.toThrow(/MARKETING_NOTICE_CHANGED/);
+    const plain = await t.contributions.contribute(t.guest(), t.input(slug));
+    expect((await t.contributions.view(t.guest(), plain.contributionId, plain.accessToken)).marketing).toBeNull();
+    const r = await t.contributions.contribute(t.guest(), t.input(slug, { marketing: { optIn: true, notice: 'mkt-2027-01' } }));
+    expect((await t.contributions.view(t.guest(), r.contributionId, r.accessToken)).marketing).toMatchObject({ notice: 'mkt-2027-01', withdrawnAt: null });
+    await expect(t.contributions.withdrawMarketing(t.guest(), r.contributionId, 'bad')).rejects.toThrow();
+    expect(await t.contributions.withdrawMarketing(t.guest(), r.contributionId, r.accessToken)).toEqual({ withdrawn: true });
+    expect(await t.contributions.withdrawMarketing(t.guest(), r.contributionId, r.accessToken)).toEqual({ withdrawn: true });
+    expect((await t.contributions.view(t.guest(), r.contributionId, r.accessToken)).marketing?.withdrawnAt).toEqual(expect.any(String));
+    const audit = await auditRows('contribution.marketing_withdraw');
+    expect(audit.filter((a) => a.authz_result === 'DENIED')).toHaveLength(1); // the bad link
+    expect(audit.filter((a) => a.reason_code === 'MARKETING_WITHDRAWN')).toHaveLength(1); // one real change
   });
 });
 
@@ -408,6 +456,38 @@ describe('gates and limits', () => {
     await expect(t.contributions.contribute(t.guest(), t.input(slug, { amount: money(5001n, 'USD') }))).rejects.toThrow(/FULL_KYC_REQUIRED/);
   });
 
+  it('full KYC: above the light ceiling only with an approved check, the flag on and within the full limit', async () => {
+    const big = (slug: string) => t.input(slug, { amount: money(9000n, 'USD') });
+    const approvedCustomer = async () => {
+      const { h } = t;
+      const me = await h.customer();
+      const doc = await h.bus.execute(h.documents.upload, { class: 'ID', contentType: 'image/png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]) }, { actor: me.actor });
+      await h.bus.execute(h.documents.applyScan, { documentId: doc.id }, { actor: SYSTEM_ACTOR });
+      const check = await h.bus.execute(h.kyc.submit, { documentId: doc.id, idNumber: '63-123456A-42', fullName: 'Rudo Banda' }, { actor: me.actor });
+      const verifier = await h.staff('COMMUNITY_VERIFIER');
+      await h.bus.execute(h.kyc.decide, { checkId: check.id, outcome: 'APPROVED', reasonCode: 'ID_VERIFIED' }, { actor: verifier.actor });
+      return me;
+    };
+    // Flag off: the ceiling stands and no ID check can even be started.
+    await t.close();
+    t = await createContributionHarness({ 'kyc.contributor_light_max_minor': '5000' });
+    let { slug } = await t.publicWallet();
+    await expect(t.contributions.contribute((await t.h.customer()).actor, big(slug))).rejects.toThrow(/FULL_KYC_REQUIRED/);
+    await expect(approvedCustomer()).rejects.toThrow(/KYC_NOT_OPEN/);
+    // Flag on with a full limit below the amount.
+    await t.close();
+    t = await createContributionHarness({ 'kyc.contributor_light_max_minor': '5000', 'kyc.full_enabled': 'true', 'kyc.full_max_minor': '8000' });
+    ({ slug } = await t.publicWallet());
+    await expect(t.contributions.contribute((await t.h.customer()).actor, big(slug))).rejects.toThrow(/FULL_KYC_REQUIRED/); // no check
+    await expect(t.contributions.contribute(t.guest(), big(slug))).rejects.toThrow(/FULL_KYC_REQUIRED/); // guests never
+    await expect(t.contributions.contribute((await approvedCustomer()).actor, big(slug))).rejects.toThrow(/AMOUNT_ABOVE_KYC_LIMIT/);
+    // Flag on, within the full limit.
+    await t.close();
+    t = await createContributionHarness({ 'kyc.contributor_light_max_minor': '5000', 'kyc.full_enabled': 'true', 'kyc.full_max_minor': '10000' });
+    ({ slug } = await t.publicWallet());
+    await expect(t.contributions.contribute((await approvedCustomer()).actor, big(slug))).resolves.toBeTruthy();
+  }, 30_000);
+
   it('only enabled rails; the page offers no suggested or ranked amounts', async () => {
     const { slug } = await t.publicWallet();
     const page = await t.contributions.page(slug);
@@ -419,7 +499,7 @@ describe('gates and limits', () => {
       return v;
     });
     expect(keys.filter((k) => /^(suggested\w*|presets?|top\w*|rank\w*|leader\w*|countdown)$/i.test(k))).toEqual([]);
-    expect(Object.keys(page.contribute).sort()).toEqual(['currency', 'groupsEnabled', 'max', 'min', 'rails']);
+    expect(Object.keys(page.contribute).sort()).toEqual(['currency', 'groupsEnabled', 'marketingNotice', 'max', 'min', 'rails']);
   });
 });
 

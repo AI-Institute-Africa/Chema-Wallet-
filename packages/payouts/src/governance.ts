@@ -10,6 +10,7 @@ import {
   ValidationError,
   consumeApproval,
   createApproval,
+  enqueueOutbox,
   type Actor,
   type Command,
   type CommandTx,
@@ -423,7 +424,7 @@ export function governanceCommands(deps: PayoutDeps) {
    * their SLA move up one escalation level with a new SLA window; holds past
    * their review date are reported (they never lapse by themselves).
    */
-  const sweep: Command<Record<string, never>, { casesEscalated: number; exceptionsEscalated: number; holdsDueForReview: number }> = {
+  const sweep: Command<Record<string, never>, { casesEscalated: number; exceptionsEscalated: number; holdsDueForReview: number; verificationsEscalated: number }> = {
     name: 'governance.sweep',
     async resolve() {
       return { action: 'case.process', subject: { type: 'governance', id: 'sweep' } };
@@ -463,13 +464,28 @@ export function governanceCommands(deps: PayoutDeps) {
           [e.id, new Date(now.getTime() + exHours[e.severity] * 3_600_000).toISOString()],
         );
       }
+      // D05: only with a configured verification SLA. An undecided case past it is marked
+      // escalated once (set-once columns) and an event goes to the admin who routes the queue.
+      // Nothing about the wallet changes: the decision stays with a verifier.
+      const verifSla = await deps.flags.getIn(tx, 'verification.sla_hours');
+      let verificationsEscalated = 0;
+      if (verifSla !== null && verifSla > 0) {
+        const { rows: late } = await tx.query<{ id: string; wallet_id: string }>(
+          `UPDATE verification_case SET escalated_at = $1, escalation_note = 'SLA_BREACHED', updated_at = now()
+            WHERE outcome IS NULL AND escalated_at IS NULL AND submitted_at + make_interval(hours => $2::int) <= $1::timestamptz
+            RETURNING id, wallet_id`,
+          [now.toISOString(), Math.max(1, Math.trunc(verifSla))],
+        );
+        for (const v of late) await enqueueOutbox(tx, 'verification.sla_breached', { caseId: v.id, walletId: v.wallet_id });
+        verificationsEscalated = late.length;
+      }
       const { rows: holds } = await tx.query<{ n: number }>(
         'SELECT count(*)::int AS n FROM hold WHERE released_at IS NULL AND review_at <= $1',
         [now.toISOString()],
       );
       return {
-        result: { casesEscalated: cases.length, exceptionsEscalated: ex.length, holdsDueForReview: holds[0]?.n ?? 0 },
-        audit: { reasonCode: `ESCALATED:${cases.length}/${ex.length}` },
+        result: { casesEscalated: cases.length, exceptionsEscalated: ex.length, holdsDueForReview: holds[0]?.n ?? 0, verificationsEscalated },
+        audit: { reasonCode: `ESCALATED:${cases.length}/${ex.length}/${verificationsEscalated}` },
       };
     },
   };

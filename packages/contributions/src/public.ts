@@ -19,10 +19,11 @@ interface PublicExtras {
   privacy: unknown;
   photo_doc: string | null;
   photo_consent_id: string | null;
+  description: string | null;
 }
 
 async function extras(q: Queryable, walletId: string): Promise<PublicExtras> {
-  const { rows } = await q.query<PublicExtras>('SELECT privacy, photo_doc, photo_consent_id FROM wallet WHERE id = $1', [walletId]);
+  const { rows } = await q.query<PublicExtras>('SELECT privacy, photo_doc, photo_consent_id, description FROM wallet WHERE id = $1', [walletId]);
   if (!rows[0]) throw new NotFoundError('wallet', 'public');
   return rows[0];
 }
@@ -160,6 +161,7 @@ export async function publicPage(q: Queryable, deps: PublicDeps, slug: string, l
     dateOfDeath: w.date_of_death,
     funeralDate: w.funeral_date,
     funeralLocation: w.funeral_location,
+    description: x.description,
     badge: badgeFor(locale),
     share: shareLinks(w.deceased_name, url, locale),
     photoPath: (await photoVisible(q, x, p)) ? `/public/wallets/${slug}/photo` : null,
@@ -178,9 +180,16 @@ export async function publicPage(q: Queryable, deps: PublicDeps, slug: string, l
       min: limits.min,
       max: limits.max,
       groupsEnabled: await deps.flags.getIn(q, 'feature.group_contributions'),
+      marketingNotice: await marketingNotice(deps.flags, q),
     },
     ...(p.showPolicyNumber ? await policyRef(q, w.id) : {}),
   };
+}
+
+/** The opt-in is offered only with marketing on AND a notice version set (no notice ⇒ no lawful ask). */
+export async function marketingNotice(flags: Pick<FlagService, 'getIn'>, q: Queryable): Promise<string | null> {
+  if ((await flags.getIn(q, 'marketing.enabled')) !== true) return null;
+  return (await flags.getIn(q, 'marketing.notice_version')) ?? null;
 }
 
 /** The policy number the family recorded (draft or claim lookup), as a public reference. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError, bytesToBase64, createApiClient, draftBody, majorToMinor, type Fetch } from './api';
 import { missingLine } from './copy';
+import { deviceId, withDevice } from './device';
 
 describe('web api client', () => {
   it('converts major-unit strings to minor units without floats', () => {
@@ -40,5 +41,24 @@ describe('web api client', () => {
   it('explains missing evidence in plain words', () => {
     expect(missingLine('DEATH_EVIDENCE(DEATH_CERTIFICATE|BURIAL_ORDER)')).toMatch(/proof of death/);
     expect(missingLine('MANDATE:SCAN_PENDING')).toMatch(/still being scanned/);
+  });
+});
+
+describe('device id', () => {
+  it('is created once per browser and sent as x-device-id, keeping other headers', async () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const id = deviceId(storage);
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(deviceId(storage)).toBe(id);
+    expect(deviceId(null)).toBeNull();
+    const seen: Headers[] = [];
+    const f = withDevice(async (_i, init) => {
+      seen.push(new Headers(init?.headers));
+      return new Response('{}');
+    }, () => id);
+    await f('http://x', { headers: { authorization: 'Bearer t' } });
+    expect(seen[0]?.get('x-device-id')).toBe(id);
+    expect(seen[0]?.get('authorization')).toBe('Bearer t');
   });
 });

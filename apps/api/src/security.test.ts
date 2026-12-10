@@ -55,6 +55,7 @@ const PUBLIC = [
   /^\/fidelity\/webhooks$/,
   /^\/auth\/otp\//,
   /^\/staff\/auth\/login$/,
+  /^\/staff\/auth\/sso\/(start|callback)$/, // OIDC sign-in (only when CHEMA_OIDC_* is set)
   /^\/handoff\//,
   /^\/payments\/rails$/, // which rails are on: public by design (docs/06 give page)
 ];
@@ -62,6 +63,8 @@ const isPublic = (r: RouteInfo) => PUBLIC.some((re) => re.test(r.url));
 
 /** Any customer may call these on their OWN behalf; they are scoped to the caller. */
 const SELF_SCOPED = new Set([
+  'GET /me/kyc',
+  'POST /me/kyc',
   'GET /me/consents',
   'POST /me/consents',
   'GET /contributions/mine',

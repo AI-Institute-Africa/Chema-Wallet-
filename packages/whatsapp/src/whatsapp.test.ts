@@ -97,7 +97,7 @@ describe('P08 done-when: create-draft → contribute → receipt → payout requ
 
     // Evidence + verification happen on web/portal (unchanged P04 commands).
     const evidence = await t.wa.open(t.tokenFor(family), admin.actor);
-    expect(evidence).toEqual({ purpose: 'EVIDENCE', walletId });
+    expect(evidence).toEqual({ purpose: 'EVIDENCE', walletId, page: null });
     await t.fullEvidence(admin.actor, walletId);
     const { caseId } = await t.h.bus.execute(t.w.submit, { walletId }, { actor: admin.actor });
     const verifier = await t.verifier();
@@ -464,5 +464,87 @@ describe('delivery status tracking', () => {
     const failed = await t.wa.failedDeliveries();
     expect(failed).toHaveLength(1);
     expect(failed[0]).toMatchObject({ template: 'wa.reply', error: 'undeliverable' });
+  });
+});
+
+describe('Gaps: claim status, statement, dispute and approver invite in chat', () => {
+  async function activeFamilyWallet(t: WhatsAppHarness, family: string) {
+    await t.signIn(family);
+    const admin = await actorOf(t, family);
+    const menu = await t.say(family, 'menu');
+    await t.say(family, optionOf(menu, /Start a funeral wallet/));
+    await t.say(family, 'Rudo Mapfumo');
+    await t.say(family, '2026-11-06');
+    await t.say(family, 'skip');
+    await t.say(family, 'Mbare, Harare');
+    await t.say(family, '1');
+    const { rows } = await t.h.db.query<{ id: string }>("SELECT id FROM wallet WHERE deceased_name = 'Rudo Mapfumo'");
+    const walletId = rows[0]?.id ?? '';
+    await t.fullEvidence(admin.actor, walletId);
+    const { caseId } = await t.h.bus.execute(t.w.submit, { walletId }, { actor: admin.actor });
+    const verifier = await t.verifier();
+    await t.assignVerifier(walletId, verifier.personId);
+    await t.h.bus.execute(t.w.decide, { caseId, outcome: 'APPROVED', reasonCode: 'EVIDENCE_SUFFICIENT', checklist: ALL_PASS }, { actor: verifier.actor });
+    return { admin, walletId };
+  }
+
+  it('shows the claim status in plain words and links to the claim page when nothing is linked', async () => {
+    t = await createWhatsAppHarness();
+    const family = phone();
+    const { admin, walletId } = await activeFamilyWallet(t, family);
+    const menu = await t.say(family, 'menu');
+    const r = await t.say(family, optionOf(menu, /Fidelity claim status/));
+    expect(r).toContain('No Fidelity claim is linked to this wallet.');
+    expect(r).toContain('Community contributions never depend on the Fidelity claim.');
+    expect(await t.wa.open(t.tokenFor(family), admin.actor)).toEqual({ purpose: 'PORTAL', walletId, page: 'claim' });
+  });
+
+  it('gives a per-source statement summary and a single-use link to the statement page', async () => {
+    t = await createWhatsAppHarness();
+    const family = phone();
+    const { admin, walletId } = await activeFamilyWallet(t, family);
+    const menu = await t.say(family, 'menu');
+    const r = await t.say(family, optionOf(menu, /statement/));
+    expect(r).toMatch(/0\.00 USD received, 0\.00 USD paid out, 0\.00 USD available/);
+    const token = t.tokenFor(family);
+    expect(await t.wa.open(token, admin.actor)).toEqual({ purpose: 'PORTAL', walletId, page: 'transactions' });
+    await expect(t.wa.open(token, admin.actor)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('opens an authority dispute through the same case command (community money held)', async () => {
+    t = await createWhatsAppHarness();
+    const family = phone();
+    const { walletId } = await activeFamilyWallet(t, family);
+    const menu = await t.say(family, 'menu');
+    await t.say(family, optionOf(menu, /Raise a dispute/));
+    expect(await t.say(family, '2')).toContain('Briefly describe');
+    expect(await t.say(family, 'too short')).toContain('Briefly describe'); // 9 characters: asked again
+    const confirm = await t.say(family, 'My brother is using the wallet without the family agreeing');
+    expect(confirm).toContain('community money in this wallet is held');
+    const done = await t.say(family, '1');
+    expect(done).toMatch(/Dispute received\. Reference [0-9A-F]{8}/);
+    const { rows } = await t.h.db.query<{ case_type: string; opened_by: string }>('SELECT case_type, opened_by FROM case_record WHERE wallet_id = $1', [walletId]);
+    expect(rows.map((x) => x.case_type)).toEqual(['AUTHORITY_DISPUTE']);
+    const { rows: holds } = await t.h.db.query('SELECT 1 FROM hold WHERE wallet_id = $1 AND released_at IS NULL', [walletId]);
+    expect(holds.length).toBeGreaterThan(0);
+  });
+
+  it('sends approver invites to the web mandate page (no authority change in chat)', async () => {
+    t = await createWhatsAppHarness();
+    const family = phone();
+    const { admin, walletId } = await activeFamilyWallet(t, family);
+    const menu = await t.say(family, 'menu');
+    const r = await t.say(family, optionOf(menu, /Add a family approver/));
+    expect(r).toContain('one-time code');
+    expect(await t.wa.open(t.tokenFor(family), admin.actor)).toEqual({ purpose: 'PORTAL', walletId, page: 'mandate' });
+    const { rows } = await t.h.db.query('SELECT 1 FROM mandate_change WHERE wallet_id = $1', [walletId]);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('needs a signed-in family member', async () => {
+    t = await createWhatsAppHarness();
+    const p = phone();
+    const menu = await t.say(p, 'menu');
+    expect(menu).not.toContain('Raise a dispute');
   });
 });

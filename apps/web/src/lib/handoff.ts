@@ -19,11 +19,16 @@ export function handoffToken(hash: string): string | null {
   return TOKEN.test(v) ? v : null;
 }
 
-/** Where a context-only link continues to. Only a well-formed wallet id is used. */
-export function handoffDestination(purpose: HandoffPurpose, walletId: string | null): string {
+/** Wallet pages a PORTAL link may open (same list as the API's HANDOFF_PAGES). */
+export const HANDOFF_PAGES = ['claim', 'transactions', 'mandate', 'cases'] as const;
+
+/** Where a context-only link continues to. Only a well-formed wallet id and a known page are used. */
+export function handoffDestination(purpose: HandoffPurpose, walletId: string | null, page: string | null = null): string {
   const ok = walletId !== null && /^[0-9a-f-]{36}$/i.test(walletId);
   if (!ok) return '/';
-  return purpose === 'EVIDENCE' ? `/wallets/${walletId}/evidence` : `/wallets/${walletId}`;
+  if (purpose === 'EVIDENCE') return `/wallets/${walletId}/evidence`;
+  if (page && (HANDOFF_PAGES as readonly string[]).includes(page)) return `/wallets/${walletId}/${page}`;
+  return `/wallets/${walletId}`;
 }
 
 export function createHandoffClient(opts: { baseUrl: string; token?: () => string | null; fetch?: Fetch }) {
@@ -45,6 +50,6 @@ export function createHandoffClient(opts: { baseUrl: string; token?: () => strin
     otp: (token: string) => post<{ challengeId: string }>('/handoff/otp', { token }),
     confirm: (token: string, challengeId: string, code: string) =>
       post<{ purpose: HandoffPurpose; status?: string }>('/handoff/confirm', { token, challengeId, code }),
-    open: (token: string) => post<{ purpose: HandoffPurpose; walletId: string | null }>('/handoff/open', { token }, true),
+    open: (token: string) => post<{ purpose: HandoffPurpose; walletId: string | null; page?: string | null }>('/handoff/open', { token }, true),
   };
 }

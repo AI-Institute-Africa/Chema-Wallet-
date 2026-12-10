@@ -157,6 +157,7 @@ export const FLAGS = {
   'fees.enabled': bool({ description: 'Fee charging. Off ⇒ no fee, no fee copy.', decision: 'D08', financial: true }),
   'commissions.enabled': bool({ description: 'Never used in MVP. Locked off.', financial: true, locked: true }),
   'marketing.enabled': bool({ description: 'Marketing/cross-sell use of data. Needs lawful basis + consent.', financial: false }),
+  'marketing.notice_version': text({ description: 'Id of the marketing notice (Legal/DPO-approved) shown beside the opt-in, e.g. mkt-2027-01. Unset ⇒ no opt-in is offered even when marketing.enabled is on.', financial: false }),
 
   // ── Rails (D06/D07) ───────────────────────────────────────────────────
   'rail.ecocash': bool({ description: 'EcoCash rail (mock until certified).', decision: 'D06', financial: true }),
@@ -199,6 +200,19 @@ export const FLAGS = {
   'verification.sla_hours': int({ description: 'Verification SLA; unset ⇒ no SLA promised in UI.', decision: 'D05', financial: false }),
   // Fraud rules only raise review tasks (never adverse action), so the unset
   // default is the stricter built-in limit (3 drafts per creator per 24 h).
+  // AML/CFT monitoring (proposal §15). Thresholds are Compliance/MLRO decisions (D01):
+  // unset ⇒ that rule does not run. Rules only open review alerts; people decide.
+  'aml.payer_velocity_count_24h': int({ description: 'Alert when one payer (keyed phone hash) has more than N succeeded contributions in 24 h; unset ⇒ rule off.', decision: 'D01', financial: false }),
+  'aml.large_contribution_minor.usd': minor({ description: 'Alert on a single USD contribution at or above this amount; unset ⇒ rule off.', decision: 'D01', financial: false }),
+  'aml.large_contribution_minor.zwg': minor({ description: 'Alert on a single ZWG contribution at or above this amount; unset ⇒ rule off.', decision: 'D01', financial: false }),
+  'aml.structuring_count_24h': int({ description: 'Alert when one payer makes N+ contributions in 24 h each within 10% below the light-KYC ceiling; unset (or no ceiling) ⇒ rule off.', decision: 'D01', financial: false }),
+  'aml.payee_fan_in_wallets': int({ description: 'Alert when one payout destination is an active payee on N+ wallets; unset ⇒ rule off.', decision: 'D01', financial: false }),
+  'aml.sanctions_screening': bool({ description: 'Screen payer and payee names with the configured screening provider; possible matches open alerts. Needs a provider (none configured ⇒ reported, no alerts).', decision: 'D01', financial: false }),
+  // Full contributor KYC (proposal §15 KYC tiers). Off ⇒ contributions above the light ceiling stay refused.
+  'kyc.full_enabled': bool({ description: 'A signed-in contributor whose ID check was approved may give above the light-KYC ceiling.', decision: 'D01', financial: true }),
+  'kyc.full_max_minor': minor({ description: 'Per-contribution ceiling for fully checked contributors; unset ⇒ the global contribution maximum only.', decision: 'D01', financial: true }),
+  // Staff single sign-on (OIDC). Off ⇒ password + TOTP only.
+  'staff.sso_enabled': bool({ description: 'Offer OIDC single sign-on to staff (IdP from CHEMA_OIDC_* env; the IdP must assert MFA).', decision: 'D14', financial: false }),
   'fraud.velocity_max_drafts_24h': int({ description: 'Drafts per creator per 24 h before a velocity review flag; unset ⇒ 3.', financial: false }),
 
   // ── Security ──────────────────────────────────────────────────────────

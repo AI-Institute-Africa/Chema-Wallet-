@@ -65,6 +65,7 @@ export interface WalletRow {
   date_of_death: string;
   funeral_date: string | null;
   funeral_location: string;
+  description: string | null;
   currency: 'USD' | 'ZWG';
   target_minor: string | null;
   public_slug: string | null;
@@ -77,7 +78,7 @@ export interface WalletRow {
 
 // Dates as text: node-postgres would turn a `date` into local-midnight Date.
 const WALLET_COLS = `id, status, deceased_name, date_of_death::text AS date_of_death, funeral_date::text AS funeral_date,
-  funeral_location, currency, target_minor::text AS target_minor, public_slug, verified_at, admin_person, created_by,
+  funeral_location, description, currency, target_minor::text AS target_minor, public_slug, verified_at, admin_person, created_by,
   created_by_kind, created_at`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -303,6 +304,7 @@ export async function walletView(q: Queryable, deps: WalletDeps, walletId: strin
     funeralLocation: w.funeral_location,
     currency: w.currency,
     targetMinor: w.target_minor,
+    description: w.description,
     createdByKind: w.created_by_kind,
     createdAt: w.created_at.toISOString(),
     verifiedAt: iso(w.verified_at),
@@ -388,8 +390,10 @@ export interface QueueItem {
   assignedVerifiers: string[];
   /** Decision due (submittedAt + `verification.sla_hours`); null ⇒ no SLA set. */
   dueBy: string | null;
-  /** dueBy has passed (oldest-first ordering is unchanged; nothing escalates automatically). */
+  /** dueBy has passed (oldest-first ordering is unchanged). */
   overdue: boolean;
+  /** Set once by the governance sweep when the configured SLA was breached (to FIDELITY_ADMIN routing). */
+  escalatedAt: string | null;
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────
@@ -676,10 +680,11 @@ export function walletCommands(deps: WalletDeps) {
         deceased_name: string;
         submitted_at: Date;
         appeal_of: string | null;
+        escalated_at: Date | null;
         flags: string;
         verifiers: string[] | null;
       }>(
-        `SELECT c.id, c.wallet_id, w.deceased_name, c.submitted_at, c.appeal_of,
+        `SELECT c.id, c.wallet_id, w.deceased_name, c.submitted_at, c.appeal_of, c.escalated_at,
                 (SELECT count(*) FROM fraud_flag f WHERE f.wallet_id = c.wallet_id AND f.reviewed_at IS NULL)::text AS flags,
                 (SELECT array_agg(sa.staff_person_id::text ORDER BY sa.created_at) FROM staff_assignment sa
                    WHERE sa.wallet_id = c.wallet_id AND sa.revoked_at IS NULL) AS verifiers
@@ -699,6 +704,7 @@ export function walletCommands(deps: WalletDeps) {
       return {
         result: rows.map((r) => ({
           ...dueOf(r.submitted_at),
+          escalatedAt: r.escalated_at ? new Date(r.escalated_at).toISOString() : null,
           caseId: r.id,
           walletId: r.wallet_id,
           deceasedName: r.deceased_name,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import type { CoreServices } from '@chema/core';
+import type { CoreServices, StaffSsoService } from '@chema/core';
 import type { ContributionService } from '@chema/contributions';
 import type { OpsService } from '@chema/ops';
 import type { ClaimsService } from '@chema/fidelity';
@@ -13,9 +13,11 @@ import { registerAdminRoutes } from './admin-routes';
 import { registerContributionRoutes } from './contribution-routes';
 import { registerCors } from './cors';
 import { registerFidelityRoutes } from './fidelity-routes';
+import { registerMetrics } from './metrics';
 import { registerPaymentRoutes } from './payment-routes';
 import { registerPayoutRoutes } from './payout-routes';
 import { registerRoutes } from './routes';
+import { registerSsoRoutes } from './sso-routes';
 import { defaultRateLimitRules, registerRateLimit, registerSecurityHeaders, type RateLimitOptions } from './security';
 import { registerWalletRoutes, type WalletWiring } from './wallet-routes';
 import { registerWhatsAppRoutes } from './whatsapp-routes';
@@ -48,6 +50,10 @@ export interface AppOptions {
   rateLimit?: RateLimitOptions | false;
   /** Reverse-proxy hops to trust for the client IP (rate limits key on it). Default: none. */
   trustProxy?: number;
+  /** Bearer token for GET /metrics (Prometheus). Unset ⇒ no metrics route. */
+  metricsToken?: string;
+  /** Staff OIDC sign-in (D14); unset ⇒ no SSO routes. */
+  staffSso?: StaffSsoService;
 }
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
@@ -93,6 +99,8 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
     reply.header('x-request-id', req.id);
   });
 
+  registerMetrics(app, { token: opts.metricsToken, db: opts.db });
+
   // Liveness: process is up. No dependencies.
   app.get('/health', async () => ({ ok: true, service: 'chema-api', version: opts.version ?? '0.0.0' }));
 
@@ -110,6 +118,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
 
   if (opts.core) {
     registerRoutes(app, opts.core);
+    if (opts.staffSso) registerSsoRoutes(app, opts.staffSso);
     if (opts.payments) registerPaymentRoutes(app, opts.core, opts.payments);
     const contributions = opts.payments ? opts.contributions : undefined;
     if (opts.wallets) {

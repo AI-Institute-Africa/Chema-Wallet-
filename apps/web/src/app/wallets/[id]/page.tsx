@@ -12,12 +12,12 @@ import { ApiError, type WalletView } from '../../../lib/api';
 import { EVIDENCE_COPY, STATUS_COPY } from '../../../lib/copy';
 import { NAV } from '../../../lib/family-ui';
 import { API_BASE, createPublicClient, type Privacy, type PublicPage } from '../../../lib/public';
-import { api, getToken } from '../../../lib/session';
+import { api, deviceFetch, getToken } from '../../../lib/session';
 import Memorial from '../../w/[slug]/memorial';
-import { PhotoControl, TargetEditor } from './owner-tools';
+import { DescriptionEditor, PhotoControl, TargetEditor } from './owner-tools';
 import { RecentActivity } from './recent-activity';
 
-const publicClient = createPublicClient({ baseUrl: API_BASE, token: getToken });
+const publicClient = createPublicClient({ baseUrl: API_BASE, token: getToken , fetch: deviceFetch });
 
 const SCAN_COPY = { CLEAN: 'received', PENDING: 'being scanned', INFECTED: 'rejected by the virus scan' } as const;
 const LIVE = new Set(['ACTIVE', 'CLOSING', 'CLOSED']);
@@ -31,6 +31,7 @@ function previewPage(w: WalletView): PublicPage {
     dateOfDeath: w.dateOfDeath,
     funeralDate: w.funeralDate,
     funeralLocation: w.funeralLocation,
+    description: w.description ?? null,
     badge: { label: '', tooltip: '' },
     share: { text: '', url: '', whatsapp: '', sms: '', facebook: '', copy: '' },
     photoPath: null,
@@ -212,6 +213,7 @@ export default function WalletHome() {
         manage && live ? <PhotoControl walletId={w.id} name={w.deceasedName} hasPhoto={shown.photoPath !== null} onDone={(m) => { setMsg(m); reload(); }} /> : undefined
       }
       targetEditor={manage && editable ? <TargetEditor walletId={w.id} target={target} currency={w.currency} onSaved={reload} /> : undefined}
+      descriptionEditor={manage && editable ? <DescriptionEditor walletId={w.id} description={shown.description ?? null} onSaved={reload} /> : undefined}
     />
   );
 }

@@ -3,4 +3,5 @@ export * from './commands';
 export * from './queues';
 export * from './reports';
 export * from './audit-explorer';
-export { OpsService, type OpsCore } from './service';
+export * from './aml';
+export { OpsService, type OpsCore, type OpsOptions } from './service';

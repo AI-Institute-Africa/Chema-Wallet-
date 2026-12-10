@@ -15,6 +15,8 @@ export const SECTION_LABELS: Record<string, { label: string; href: string }> = {
   moderation: { label: 'Moderation', href: '/q/moderation' },
   fraud: { label: 'Fraud flags', href: '/q/fraud' },
   holds: { label: 'Holds register', href: '/q/holds' },
+  aml: { label: 'AML alerts', href: '/q/aml' },
+  kyc: { label: 'Contributor ID checks', href: '/q/kyc' },
   config: { label: 'Config & flags', href: '/config' },
   staff: { label: 'Staff & roles', href: '/staff' },
   ledger: { label: 'Ledger adjustment', href: '/ledger' },

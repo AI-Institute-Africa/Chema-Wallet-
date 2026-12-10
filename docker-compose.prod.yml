@@ -1,0 +1,172 @@
+# Single-host production stack (target-agnostic: any Docker host / VM).
+#   cp .env.production.example .env.production   # fill in, keep out of git
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# Only Caddy publishes ports (80/443, automatic TLS). Everything else is on the
+# internal network. See docs/deploy.md before the first start.
+name: chema
+
+x-app-env: &app-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  APP_VERSION: ${APP_VERSION:-0.0.0}
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+  REDIS_URL: redis://redis:6379
+  CHEMA_AUTH_SECRET: ${CHEMA_AUTH_SECRET:?CHEMA_AUTH_SECRET is required}
+  CHEMA_DATA_KEY: ${CHEMA_DATA_KEY:?CHEMA_DATA_KEY is required}
+  CHEMA_BLOB_DIR: /data/blobs
+  CHEMA_PUBLIC_BASE_URL: https://${CHEMA_WEB_HOST:?CHEMA_WEB_HOST is required}
+  CHEMA_PORTAL_URL: https://${CHEMA_ADMIN_HOST:?CHEMA_ADMIN_HOST is required}
+  CHEMA_WEB_ORIGINS: https://${CHEMA_WEB_HOST},https://${CHEMA_ADMIN_HOST}
+  CHEMA_TRUST_PROXY_HOPS: "1"
+  CHEMA_REPORT_IP_KEY: ${CHEMA_REPORT_IP_KEY:?CHEMA_REPORT_IP_KEY is required}
+  CHEMA_CLAMD_HOST: clamav
+  CHEMA_CLAMD_PORT: "3310"
+  CHEMA_METRICS_TOKEN: ${CHEMA_METRICS_TOKEN:-}
+  CHEMA_AUDIT_ANCHOR_FILE: /data/anchors/audit-anchors.jsonl
+  CHEMA_AUDIT_S3_BUCKET: ${CHEMA_AUDIT_S3_BUCKET:-}
+  CHEMA_AUDIT_S3_REGION: ${CHEMA_AUDIT_S3_REGION:-}
+  CHEMA_AUDIT_S3_PREFIX: ${CHEMA_AUDIT_S3_PREFIX:-}
+  CHEMA_AUDIT_S3_ENDPOINT: ${CHEMA_AUDIT_S3_ENDPOINT:-}
+  CHEMA_AUDIT_S3_RETAIN_DAYS: ${CHEMA_AUDIT_S3_RETAIN_DAYS:-}
+  CHEMA_AUDIT_S3_ACCESS_KEY_ID: ${CHEMA_AUDIT_S3_ACCESS_KEY_ID:-}
+  CHEMA_AUDIT_S3_SECRET_ACCESS_KEY: ${CHEMA_AUDIT_S3_SECRET_ACCESS_KEY:-}
+  CHEMA_OIDC_ISSUER: ${CHEMA_OIDC_ISSUER:-}
+  CHEMA_OIDC_CLIENT_ID: ${CHEMA_OIDC_CLIENT_ID:-}
+  CHEMA_OIDC_CLIENT_SECRET: ${CHEMA_OIDC_CLIENT_SECRET:-}
+  CHEMA_OIDC_REDIRECT_URI: ${CHEMA_OIDC_REDIRECT_URI:-}
+  CHEMA_OIDC_MFA_AMR: ${CHEMA_OIDC_MFA_AMR:-}
+  CHEMA_OIDC_MFA_ACR: ${CHEMA_OIDC_MFA_ACR:-}
+  CHEMA_MOCK_WEBHOOK_SECRET: ${CHEMA_MOCK_WEBHOOK_SECRET:-}
+  CHEMA_FIDELITY_WEBHOOK_SECRET: ${CHEMA_FIDELITY_WEBHOOK_SECRET:-}
+  CHEMA_META_VERIFY_TOKEN: ${CHEMA_META_VERIFY_TOKEN:-}
+  CHEMA_META_APP_SECRET: ${CHEMA_META_APP_SECRET:-}
+
+services:
+  # Bundled Postgres for a single-host pilot. For production prefer a managed
+  # Postgres 16 with PITR backups: point DATABASE_URL at it and remove this service.
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: chema
+      POSTGRES_DB: chema
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chema -d chema"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # Job queue (BullMQ). Append-only file so queued jobs survive a restart.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # Malware scanning for every upload (clamd INSTREAM). Uploads stay unusable until scanned.
+  clamav:
+    image: clamav/clamav:stable
+    volumes:
+      - clamdb:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 300s
+    restart: unless-stopped
+
+  migrate:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    image: chema-api:${APP_VERSION:-latest}
+    command: ["node", "--import", "tsx", "packages/shared/src/db/cli.ts"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: chema-api:${APP_VERSION:-latest}
+    environment: *app-env
+    volumes:
+      - blobs:/data/blobs
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  worker:
+    image: chema-api:${APP_VERSION:-latest}
+    command: ["node", "--import", "tsx", "apps/api/src/worker.ts"]
+    environment: *app-env
+    volumes:
+      - blobs:/data/blobs
+      - anchors:/data/anchors
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      clamav: { condition: service_healthy }
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: https://${CHEMA_API_HOST:?CHEMA_API_HOST is required}
+    image: chema-web:${APP_VERSION:-latest}
+    environment:
+      # Server-side rendering of the public memorial page talks to the API directly.
+      CHEMA_API_INTERNAL_URL: http://api:7600
+    depends_on:
+      api: { condition: service_started }
+    restart: unless-stopped
+
+  admin:
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: https://${CHEMA_API_HOST}
+        NEXT_PUBLIC_STAFF_SSO: ${NEXT_PUBLIC_STAFF_SSO:-0}
+    image: chema-admin:${APP_VERSION:-latest}
+    depends_on:
+      api: { condition: service_started }
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      CHEMA_WEB_HOST: ${CHEMA_WEB_HOST}
+      CHEMA_API_HOST: ${CHEMA_API_HOST}
+      CHEMA_ADMIN_HOST: ${CHEMA_ADMIN_HOST}
+      CHEMA_ADMIN_ALLOW_CIDRS: ${CHEMA_ADMIN_ALLOW_CIDRS:-0.0.0.0/0 ::/0}
+      CHEMA_ACME_EMAIL: ${CHEMA_ACME_EMAIL:?CHEMA_ACME_EMAIL is required}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [web, admin, api]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  clamdb:
+  blobs:
+  anchors:
+  caddydata:
+  caddyconfig:

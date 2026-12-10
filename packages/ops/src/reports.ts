@@ -242,6 +242,17 @@ export function managementReport(clock: () => Date): Command<{ from?: string; to
       });
       k.push(notMeasured('satisfaction', 'trust', 'Satisfaction', 'Family/contributor satisfaction score.', 'No survey instrument exists yet.'));
 
+      // Marketing consent: a count of people who said yes, net of withdrawals. A contact
+      // count only — not a lead, conversion or revenue figure (docs/13 value model).
+      k.push({
+        id: 'marketing_opt_ins', group: 'fidelity_value', label: 'Marketing opt-ins (still active)',
+        definition: 'Contributions in the period whose payer ticked the optional marketing box and has not withdrawn. Zero while marketing.enabled is off.',
+        measured: true, unit: 'count',
+        value: await num(tx,
+          `SELECT count(*) AS v FROM contribution
+            WHERE marketing_opt_in_at >= $1 AND marketing_opt_in_at < $2 AND marketing_withdrawn_at IS NULL`, w),
+      });
+
       // Fidelity value: never estimated.
       k.push(notMeasured('fidelity_value', 'fidelity_value', 'Attributable leads / policies / retention',
         'Business value to Fidelity attributable to Chema.', 'Needs a baseline and an attribution design agreed with Fidelity; no revenue claims are made.'));

@@ -34,7 +34,7 @@ describe('memorial display helpers', () => {
     const now = new Date('2026-11-11T12:00:00Z');
     expect(relativeTime('2026-11-11T11:45:00Z', now)).toBe('15 min ago');
     expect(relativeTime('2026-11-11T09:00:00Z', now)).toBe('3 h ago');
-    expect(relativeTime('2026-11-01T09:00:00Z', now)).toBe('2026-11-01');
+    expect(relativeTime('2026-11-01T09:00:00Z', now)).toBe('1 November 2026');
   });
 });
 

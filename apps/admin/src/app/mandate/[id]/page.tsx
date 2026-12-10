@@ -1,6 +1,6 @@
 'use client';
-// One mandate change: verifier decision (assigned verifier, not a party) and
-// execute (the family requester only; shown here too, the API decides).
+// One mandate change: the verifier decision (assigned verifier, not a party).
+// Executing is the family requester's step in the family app, not offered here.
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
@@ -91,13 +91,10 @@ export default function MandateChangePage() {
             </div>
           )}
           {c.status === 'PENDING' && (
-            <div className="card">
-              <h2>Execute</h2>
-              <p className="muted small">Runs once the family checker and the verifier both approved. Only the requester may execute.</p>
-              <button className="secondary" onClick={() => void act(() => api.post(`/mandate-changes/${id}/execute`), 'Change executed.')}>
-                Execute change
-              </button>
-            </div>
+            <p className="muted small card">
+              Once the family checker and the verifier have both approved, the family member who requested this change completes it in the family app (docs/02: staff
+              have no execute right).
+            </p>
           )}
         </>
       )}

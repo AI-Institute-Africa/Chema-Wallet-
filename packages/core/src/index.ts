@@ -4,6 +4,7 @@ export { canonicalJson, sha256Hex, hmacHex, safeEqual, randomToken, seal, open a
 export * from './audit/sink';
 export { verifyChain, GENESIS_HASH, type ChainReport, type ChainProblem } from './audit/chain';
 export * from './audit/anchor';
+export * from './audit/s3-anchor';
 export * from './authz/types';
 export * from './authz/matrix';
 export * from './authz/authorize';
@@ -12,8 +13,12 @@ export { CommandBus, type Command, type CommandTx, type ExecContext, type RunCon
 export * from './approval/service';
 export * from './consent/service';
 export * from './documents/store';
+export * from './documents/clamd';
 export * from './documents/service';
+export * from './kyc/service';
+export * from './ai';
 export * from './identity/otp';
+export * from './identity/oidc';
 export { AuthService, PhoneE164, type LoginChannel, type PresentedCredentials } from './identity/auth';
 export { StaffAuthService, type StaffAuthenticator, type StaffEnrollInput, type StaffEnrollment } from './identity/staff';
 export { sessionCommands, type SessionCommands, type RevokePersonInput, type RevokeResult } from './identity/commands';

@@ -11,6 +11,7 @@ import {
   RateLimitedError,
   ValidationError,
   canonicalJson,
+  hasFullKyc,
   enqueueOutbox,
   seal,
   sha256Hex,
@@ -26,9 +27,9 @@ import type { NextAction } from '@chema/providers';
 import { format, money, parseMinor, t, type Currency, type Money, type Queryable } from '@chema/shared';
 import { loadPublicWallet, loadWallet } from '@chema/wallet';
 import { linkToken, linkTokenValid, phoneHash, type ContributionKeys } from './keys';
-import type { ModerationRules } from './moderation';
+import { DescriptionRefusedError, type ModerationRules } from './moderation';
 import { transactionCommands } from './transactions';
-import { contributionLimits, raisedTotal } from './public';
+import { contributionLimits, marketingNotice, raisedTotal } from './public';
 import {
   CONTACT_KINDS,
   PRIVACY_KEYS,
@@ -73,10 +74,13 @@ interface ContributionRow {
   request_hash: string;
   settled_state: string | null;
   created_at: Date;
+  marketing_notice: string | null;
+  marketing_opt_in_at: Date | null;
+  marketing_withdrawn_at: Date | null;
 }
 
 const C_COLS = `id, wallet_id, payment_id, group_id, anonymous, display_name, contact_kind, contact_sealed, contributor_person,
-  channel, request_hash, settled_state, created_at`;
+  channel, request_hash, settled_state, created_at, marketing_notice, marketing_opt_in_at, marketing_withdrawn_at`;
 
 /** Receipts go back the way the contributor came: WhatsApp contributions get them on WhatsApp (P08). */
 const receiptChannel = (c: ContributionRow) => (c.contact_kind === 'PHONE' ? (c.channel === 'WHATSAPP' ? 'WHATSAPP' : 'SMS') : 'EMAIL');
@@ -247,6 +251,10 @@ export function contributionCommands(deps: ContributionDeps) {
       groupName,
       tribute: tr ? { status: tr.status, message: tr.message, flagReasons: tr.flag_reasons, appealed: tr.appealed } : null,
       receipt: await loadReceipt(q, c),
+      marketing:
+        c.marketing_notice && c.marketing_opt_in_at
+          ? { notice: c.marketing_notice, optedInAt: new Date(c.marketing_opt_in_at).toISOString(), withdrawnAt: c.marketing_withdrawn_at ? new Date(c.marketing_withdrawn_at).toISOString() : null }
+          : null,
       createdAt: new Date(c.created_at).toISOString(),
     };
   }
@@ -295,11 +303,30 @@ export function contributionCommands(deps: ContributionDeps) {
       if (limits.max === null) throw new ConflictError('CONTRIBUTION_LIMITS_NOT_CONFIGURED');
       if (input.amount.minor < limits.min.minor) throw new ConflictError('AMOUNT_BELOW_MINIMUM');
       if (input.amount.minor > limits.max.minor) throw new ConflictError('AMOUNT_ABOVE_MAXIMUM');
-      // Light KYC only up to the ceiling; above it full KYC would be needed, which is not built.
+      // Light KYC up to the ceiling. Above it: only a signed-in contributor with an
+      // APPROVED full KYC check, only while `kyc.full_enabled` is on, and within
+      // `kyc.full_max_minor` when that is set. Guests are always refused.
       const light = await deps.flags.getIn(tx, 'kyc.contributor_light_max_minor');
-      if (light !== null && input.amount.minor > light) throw new ConflictError('FULL_KYC_REQUIRED');
+      if (light !== null && input.amount.minor > light) {
+        const fullOn = await deps.flags.getIn(tx, 'kyc.full_enabled');
+        const checked = fullOn && ctx.actor.kind === 'CUSTOMER' && (await hasFullKyc(tx, ctx.actor.personId));
+        if (!checked) throw new ConflictError('FULL_KYC_REQUIRED');
+        const fullMax = await deps.flags.getIn(tx, 'kyc.full_max_minor');
+        if (fullMax !== null && input.amount.minor > fullMax) throw new ConflictError('AMOUNT_ABOVE_KYC_LIMIT');
+      }
       if (input.groupId !== undefined && !(await deps.flags.getIn(tx, 'feature.group_contributions'))) {
         throw new ForbiddenError('GROUP_CONTRIBUTIONS_DISABLED');
+      }
+
+      // Marketing opt-in: only when offered, never assumed. A stale notice id is refused so
+      // the stored consent always names the notice the person actually saw.
+      let marketingNoticeId: string | null = null;
+      if (input.marketing !== undefined) {
+        if (input.marketing.optIn !== true) throw new ValidationError('marketing opt-in must be explicit');
+        const offered = await marketingNotice(deps.flags, tx);
+        if (offered === null) throw new ConflictError('MARKETING_NOT_OFFERED');
+        if (input.marketing.notice !== offered) throw new ConflictError('MARKETING_NOTICE_CHANGED');
+        marketingNoticeId = offered;
       }
 
       const requestHash = sha256Hex(
@@ -316,6 +343,7 @@ export function contributionCommands(deps: ContributionDeps) {
           tribute,
           contact: input.contact ?? null,
           group: input.groupId ?? null,
+          ...(marketingNoticeId ? { marketing: marketingNoticeId } : {}),
         }),
       );
 
@@ -344,8 +372,9 @@ export function contributionCommands(deps: ContributionDeps) {
       const kyc = sealText(JSON.stringify({ name: payerName, phone: phone.data }), `contribution:kyc:${id}`);
       await tx.query(
         `INSERT INTO contribution (id, wallet_id, payment_id, group_id, anonymous, display_name, kyc_sealed, payer_phone_hash,
-                                   contact_kind, contact_sealed, contributor_person, channel, request_hash, created_at)
-         VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11::uuid, $12, $13, $14)`,
+                                   contact_kind, contact_sealed, contributor_person, channel, request_hash, created_at,
+                                   marketing_opt_in_at, marketing_notice)
+         VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11::uuid, $12, $13, $14, $15, $16)`,
         [
           id,
           w.id,
@@ -361,6 +390,8 @@ export function contributionCommands(deps: ContributionDeps) {
           ctx.actor.channel === 'SYSTEM' ? 'WEB' : ctx.actor.channel,
           requestHash,
           now.toISOString(),
+          marketingNoticeId ? now.toISOString() : null,
+          marketingNoticeId,
         ],
       );
       if (tribute) {
@@ -668,6 +699,36 @@ export function contributionCommands(deps: ContributionDeps) {
     },
   };
 
+  /**
+   * Set (text) or clear (null) the memorial description. Public text written by
+   * the family: the tribute rules apply, and anything they flag (links, phone
+   * numbers, "send money to…") is refused with the reasons instead of published.
+   */
+  const setDescription: Command<{ walletId: string; description: string | null }, { description: string | null }> = {
+    name: 'wallet.description.update',
+    async resolve(q, input) {
+      const w = await loadWallet(q, input.walletId);
+      return { action: 'wallet.description.update', subject: { type: 'wallet', id: w.id, walletId: w.id } };
+    },
+    async run(tx, input) {
+      const text = input.description === null ? null : input.description.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').trim();
+      if (text !== null && (text.length < 1 || text.length > 600)) throw new ValidationError('description must be 1–600 characters');
+      if (text !== null) {
+        const reasons = deps.moderation.evaluate(text);
+        if (reasons.length > 0) throw new DescriptionRefusedError(reasons);
+      }
+      const { rows } = await tx.query<{ description: string | null; status: string }>('SELECT description, status FROM wallet WHERE id = $1 FOR UPDATE', [input.walletId]);
+      const w = rows[0];
+      if (!w) throw new NotFoundError('wallet', input.walletId);
+      if (!['DRAFT', 'PENDING_VERIFICATION', 'ACTIVE'].includes(w.status)) throw new ConflictError('WALLET_NOT_EDITABLE');
+      if (w.description !== text) {
+        await tx.query('UPDATE wallet SET description = $2, updated_at = $3 WHERE id = $1', [input.walletId, text, clock().toISOString()]);
+      }
+      // Hashes only in the audit row (the text is personal content).
+      return { result: { description: text }, audit: { reasonCode: w.description === text ? 'UNCHANGED' : 'DESCRIPTION_CHANGED', before: { description: w.description }, after: { description: text } } };
+    },
+  };
+
   /** Set (documentId) or clear (null) the memorial photo. Setting records the admin's PHOTO consent. */
   const setPhoto: Command<{ walletId: string; documentId: string | null }, { photo: boolean }> = {
     name: 'wallet.photo.set',
@@ -731,10 +792,30 @@ export function contributionCommands(deps: ContributionDeps) {
     },
   };
 
+  // ── Marketing opt-in withdrawal: one click from the signed link, no sign-in ─
+  const withdrawMarketing: Command<{ contributionId: string; token?: string }, { withdrawn: boolean }> = {
+    name: 'contribution.marketing_withdraw',
+    async resolve(q, input) {
+      return { action: 'contribution.marketing_withdraw', subject: subjectOf(await loadContribution(q, input.contributionId)) };
+    },
+    guard: guardLink,
+    async run(tx, input) {
+      const { rows } = await tx.query<{ marketing_opt_in_at: Date | null; marketing_withdrawn_at: Date | null }>(
+        'SELECT marketing_opt_in_at, marketing_withdrawn_at FROM contribution WHERE id = $1 FOR UPDATE',
+        [input.contributionId],
+      );
+      const r = rows[0];
+      // Nothing to withdraw, or already withdrawn: same answer, no write (idempotent).
+      if (!r?.marketing_opt_in_at || r.marketing_withdrawn_at) return { result: { withdrawn: r?.marketing_opt_in_at != null } };
+      await tx.query('UPDATE contribution SET marketing_withdrawn_at = $2 WHERE id = $1', [input.contributionId, clock().toISOString()]);
+      return { result: { withdrawn: true }, audit: { subjectId: input.contributionId, reasonCode: 'MARKETING_WITHDRAWN' } };
+    },
+  };
+
   const tx = transactionCommands(keys);
 
   return {
-    create, view, listMine, reissueReceipt, manageTribute, settle, moderationQueue, moderate, viewPrivacy, updatePrivacy, setPhoto, createGroup,
+    create, view, listMine, reissueReceipt, manageTribute, settle, moderationQueue, moderate, viewPrivacy, updatePrivacy, setDescription, setPhoto, createGroup, withdrawMarketing,
     transactions: tx.list,
     transactionsCsv: tx.exportCsv,
   };

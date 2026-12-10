@@ -223,7 +223,28 @@ export function documentCommands(deps: { blobs: BlobStore; scanner: MalwareScann
     return { contentType: row.content_type, data };
   }
 
-  return { upload, read, applyScan, remove, openPublicPhoto };
+  /**
+   * The ID document of a contributor KYC check, for the reviewers of that queue
+   * (verifier / Fidelity admin / auditor). Audited like any read; CLEAN only.
+   */
+  const readKycDocument: Command<{ checkId: string }, { contentType: string; data: Buffer }> = {
+    name: 'kyc.read_document',
+    async resolve(q, input) {
+      const { rows } = await q.query<{ person_id: string }>('SELECT person_id FROM kyc_check WHERE id = $1', [String(input.checkId)]).catch(() => ({ rows: [] }));
+      if (!rows[0]) throw new NotFoundError('kyc_check', String(input.checkId));
+      return { action: 'kyc.queue', subject: { type: 'kyc_check', id: input.checkId, ownerPersonId: rows[0].person_id } };
+    },
+    async run(tx, input) {
+      const { rows } = await tx.query<{ id_document: string }>('SELECT id_document FROM kyc_check WHERE id = $1', [input.checkId]);
+      const row = await loadDoc(tx, rows[0]?.id_document ?? '');
+      if (row.malware_scan !== 'CLEAN') throw new ConflictError('DOCUMENT_NOT_AVAILABLE');
+      const data = open(unwrapKey(row), await deps.blobs.get(row.storage_ref), blobAad(row.id));
+      if (sha256Hex(data) !== row.sha256) throw new ConflictError('DOCUMENT_INTEGRITY');
+      return { result: { contentType: row.content_type, data }, audit: { reasonCode: 'KYC_REVIEW' } };
+    },
+  };
+
+  return { upload, read, applyScan, remove, openPublicPhoto, readKycDocument };
 }
 
 export function documentMeta(row: { id: string; class: DocumentClass; retention_class: RetentionClass; content_type: string; size_bytes: number; malware_scan: 'CLEAN' | 'INFECTED' | null }): DocumentMeta {

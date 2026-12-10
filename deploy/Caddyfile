@@ -1,0 +1,41 @@
+# TLS termination + routing for docker-compose.prod.yml. Certificates are
+# obtained automatically (ACME) for the three hostnames in .env.production.
+{
+	email {$CHEMA_ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$CHEMA_WEB_HOST} {
+	import common
+	reverse_proxy web:3000
+}
+
+{$CHEMA_API_HOST} {
+	import common
+	# Prometheus scrapes from inside the network only; never through the proxy.
+	@metrics path /metrics
+	respond @metrics 404
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy api:7600
+}
+
+{$CHEMA_ADMIN_HOST} {
+	import common
+	# Restrict the staff portal to office / VPN ranges (CHEMA_ADMIN_ALLOW_CIDRS).
+	@outside not remote_ip {$CHEMA_ADMIN_ALLOW_CIDRS}
+	respond @outside 403
+	reverse_proxy admin:3001
+}
