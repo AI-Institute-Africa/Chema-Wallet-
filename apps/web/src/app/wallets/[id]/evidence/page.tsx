@@ -6,6 +6,8 @@ import { useState } from 'react';
 import { ApiError, type EvidenceType } from '../../../../lib/api';
 import { EVIDENCE_COPY, missingLine } from '../../../../lib/copy';
 import { api } from '../../../../lib/session';
+import { DEMO_SAMPLES } from '../../../../lib/demo';
+import { DemoNote, useDemoFill } from '../../../../lib/demo-ui';
 
 const TYPES: EvidenceType[] = ['DEATH_CERTIFICATE', 'PARLOUR_CONFIRMATION', 'BURIAL_ORDER', 'ADMIN_ID', 'MANDATE', 'OTHER'];
 const ACCEPT = 'application/pdf,image/jpeg,image/png';
@@ -20,6 +22,7 @@ export default function Evidence() {
   const [missing, setMissing] = useState<readonly string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [demo, hideDemo] = useDemoFill(() => setCertNo(DEMO_SAMPLES.evidence.certNo));
 
   async function upload() {
     if (!file) return;
@@ -61,6 +64,7 @@ export default function Evidence() {
         only by the people reviewing them.
       </p>
       <div className="card">
+        <DemoNote shown={demo} onClear={() => { setCertNo(''); hideDemo(); }} />
         <label htmlFor="type">Document type</label>
         <select id="type" value={type} onChange={(e) => setType(e.target.value as EvidenceType)}>
           {TYPES.map((t) => (

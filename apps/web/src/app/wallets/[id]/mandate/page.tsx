@@ -10,6 +10,8 @@ import { ApiError } from '../../../../lib/api';
 import { MANDATE_KINDS, explainError, mandateAction, mandateActions, msgFor, type MandateKind, type WalletPerson } from '../../../../lib/family';
 import { FamilyNav, Page, Status, StepUp, useLoad } from '../../../../lib/family-ui';
 import { family } from '../../../../lib/session';
+import { DEMO_SAMPLES } from '../../../../lib/demo';
+import { DemoNote, useDemoFill } from '../../../../lib/demo-ui';
 
 const ACCEPT = 'application/pdf,image/jpeg,image/png';
 const E164 = /^\+[1-9][0-9]{6,14}$/;
@@ -36,6 +38,7 @@ export default function Mandate() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [demo, hideDemo] = useDemoFill(() => { setPhone(DEMO_SAMPLES.mandate.phone); setReason(DEMO_SAMPLES.mandate.reason); });
 
   const approvers = (people.data ?? []).filter((p) => p.roles.includes('APPROVER'));
   const target = kind === 'REMOVE_APPROVER' ? approverId !== '' : E164.test(phone.trim());
@@ -165,6 +168,7 @@ export default function Mandate() {
 
       <div className="card">
         <h2>{t('fam.mandate.request_heading')}</h2>
+        <DemoNote shown={demo} onClear={() => { setPhone(''); setReason(''); hideDemo(); }} />
         <label htmlFor="kind">{t('fam.mandate.kind')}</label>
         <select id="kind" value={kind} onChange={(e) => setKind(e.target.value as MandateKind)}>
           {MANDATE_KINDS.map((k) => (

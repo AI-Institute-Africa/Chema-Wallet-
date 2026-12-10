@@ -4,7 +4,7 @@
 // and approvals; this page only shows what it says.
 import { t } from '@chema/shared/i18n';
 import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   cancellable,
   explainError,
@@ -20,6 +20,8 @@ import {
 import { FamilyNav, Page, Status, StepUp, useLoad } from '../../../../lib/family-ui';
 import { formatMoney } from '../../../../lib/public';
 import { api, family } from '../../../../lib/session';
+import { DEMO_SAMPLES } from '../../../../lib/demo';
+import { DemoNote, useDemoFill } from '../../../../lib/demo-ui';
 
 const SOURCES: Source[] = ['COMMUNITY', 'FIDELITY_BENEFIT'];
 
@@ -41,6 +43,12 @@ export default function Payouts() {
   const [message, setMessage] = useState<string | null>(null);
 
   const active = (payees.data ?? []).filter((p) => p.status === 'ACTIVE');
+  const [demo, hideDemo] = useDemoFill(() => { setAmount(DEMO_SAMPLES.payout.amount); setNote(DEMO_SAMPLES.payout.note); });
+  // Demo: once payees load, pick the first one so the request is ready to send.
+  const firstPayee = active[0]?.id;
+  useEffect(() => {
+    if (demo && firstPayee) setPayeeId((cur) => cur || firstPayee);
+  }, [demo, firstPayee]);
   const payeeName = (pid: string) => payees.data?.find((p) => p.id === pid)?.label ?? '—';
   const currency = wallet.data?.currency ?? 'USD';
 
@@ -130,6 +138,7 @@ export default function Payouts() {
 
       <div className="card">
         <h2>{t('fam.payouts.request_heading')}</h2>
+        <DemoNote shown={demo} onClear={() => { setAmount(''); setNote(''); setPayeeId(''); hideDemo(); }} />
         {payees.data && active.length === 0 ? (
           <p className="muted">{t('fam.payouts.no_payees')}</p>
         ) : (

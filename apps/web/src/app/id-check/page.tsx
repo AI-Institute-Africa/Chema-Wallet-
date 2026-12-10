@@ -6,6 +6,8 @@ import { t, type MessageKey } from '@chema/shared/i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../../lib/api';
 import { kycStatusKey } from '../../lib/family';
+import { DEMO_SAMPLES } from '../../lib/demo';
+import { DemoNote, useDemoFill } from '../../lib/demo-ui';
 import { useLoad } from '../../lib/family-ui';
 import { family, getToken } from '../../lib/session';
 
@@ -33,6 +35,7 @@ export default function IdCheck() {
   const [docId, setDocId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<MessageKey | null>(null);
+  const [demo, hideDemo] = useDemoFill(() => { setFullName(DEMO_SAMPLES.idCheck.fullName); setIdNumber(DEMO_SAMPLES.idCheck.idNumber); });
 
   const latest = checks?.[0];
   const canSubmit = latest?.status !== 'PENDING' && latest?.status !== 'APPROVED';
@@ -75,6 +78,7 @@ export default function IdCheck() {
           )}
           {canSubmit && (
             <form className="card" onSubmit={onSubmit}>
+              <DemoNote shown={demo} onClear={() => { setFullName(''); setIdNumber(''); hideDemo(); }} />
               <label htmlFor="kyc-name">{t('kyc.field.name')}</label>
               <input id="kyc-name" required minLength={2} maxLength={120} autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
               <label htmlFor="kyc-number">{t('kyc.field.number')}</label>

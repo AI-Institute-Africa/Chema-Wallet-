@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { explainError, msgFor, OPENABLE_CASE_TYPES, shortDate } from '../../../../lib/family';
 import { FamilyNav, Page, Status, useLoad } from '../../../../lib/family-ui';
 import { family } from '../../../../lib/session';
+import { DEMO_SAMPLES } from '../../../../lib/demo';
+import { DemoNote, useDemoFill } from '../../../../lib/demo-ui';
 
 type Openable = (typeof OPENABLE_CASE_TYPES)[number];
 
@@ -18,6 +20,7 @@ export default function Cases() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [demo, hideDemo] = useDemoFill(() => setSummary(DEMO_SAMPLES.supportCase.summary));
 
   async function open() {
     setBusy(true);
@@ -50,6 +53,7 @@ export default function Cases() {
       </ul>
       <div className="card">
         <h2>{t('fam.cases.open_heading')}</h2>
+        <DemoNote shown={demo} onClear={() => { setSummary(''); hideDemo(); }} />
         <label htmlFor="type">{t('fam.cases.type')}</label>
         <select id="type" value={type} onChange={(e) => setType(e.target.value as Openable)}>
           {OPENABLE_CASE_TYPES.map((c) => (

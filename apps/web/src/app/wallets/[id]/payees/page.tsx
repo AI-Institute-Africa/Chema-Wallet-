@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { explainError, msgFor, type Payee } from '../../../../lib/family';
 import { FamilyNav, Page, Status, StepUp, useLoad } from '../../../../lib/family-ui';
 import { family } from '../../../../lib/session';
+import { DEMO_SAMPLES } from '../../../../lib/demo';
+import { DemoNote, useDemoFill } from '../../../../lib/demo-ui';
 
 const RAILS: Payee['rail'][] = ['ECOCASH', 'ONEMONEY'];
 
@@ -20,6 +22,8 @@ export default function Payees() {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const s = DEMO_SAMPLES.payee;
+  const [demo, hideDemo] = useDemoFill(() => { setLabel(s.label); setHolder(s.holder); setRail(s.rail); setDestination(s.destination); });
 
   const ready = label.trim() && holder.trim() && /^\+[1-9][0-9]{6,14}$/.test(destination.trim());
 
@@ -57,6 +61,7 @@ export default function Payees() {
 
       <div className="card">
         <h2>{t('fam.payees.add_heading')}</h2>
+        <DemoNote shown={demo} onClear={() => { setLabel(''); setHolder(''); setDestination(''); hideDemo(); }} />
         <label htmlFor="label">{t('fam.payees.label')}</label>
         <input id="label" maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />
         <label htmlFor="holder">{t('fam.payees.holder')}</label>

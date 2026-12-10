@@ -12,6 +12,8 @@ import { ApiError, majorToMinor } from '../../../lib/api';
 import { minorToInput, moneyShort, orderRails, quickAmounts, railName, toE164 } from '../../../lib/memorial';
 import { API_BASE, createPublicClient, formatMoney, type ContributeForm as FormBody, type Disclosure, type PublicPage } from '../../../lib/public';
 import { deviceFetch, getToken } from '../../../lib/session';
+import { DEMO_SAMPLES } from '../../../lib/demo';
+import { DemoNote, useDemoFill } from '../../../lib/demo-ui';
 
 const client = createPublicClient({ baseUrl: API_BASE, token: getToken , fetch: deviceFetch });
 
@@ -44,6 +46,8 @@ export default function ContributeForm({ page, disabled = false }: { page: Publi
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const c = DEMO_SAMPLES.contribution;
+  const [demo, hideDemo] = useDemoFill(() => { setPayerPhone(c.payerPhone); setPayerName(c.payerName); setTribute(c.tribute); });
   const idempotencyKey = useMemo(() => `web-${crypto.randomUUID()}`, []);
   // The rail list can change under a mounted form (owner view data arriving): keep a valid choice.
   useEffect(() => {
@@ -130,6 +134,7 @@ export default function ContributeForm({ page, disabled = false }: { page: Publi
       }}
     >
       <h3>{t('memorial.form.title')}</h3>
+      <DemoNote shown={demo} onClear={() => { setPayerPhone(''); setPayerName(''); setTribute(''); hideDemo(); }} />
       {disabled && <p className="hint" style={{ margin: '0 0 16px' }}>{t('memorial.form.preview')}</p>}
       <fieldset disabled={disabled || busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         {!quote ? (
