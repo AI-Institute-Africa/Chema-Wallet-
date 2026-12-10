@@ -5,8 +5,9 @@
 import { expect, type Page, type Request, type Response } from '@playwright/test';
 
 export const API = 'http://localhost:7600';
-export const WEB = 'http://localhost:3100';
-export const ADMIN = 'http://localhost:3101';
+// Ports: E2E_WEB_PORT / E2E_ADMIN_PORT when 3100/3101 are taken locally.
+export const WEB = `http://localhost:${process.env['E2E_WEB_PORT'] ?? '3100'}`;
+export const ADMIN = `http://localhost:${process.env['E2E_ADMIN_PORT'] ?? '3101'}`;
 
 export type Handler = (req: Request, body: unknown) => { status?: number; json?: unknown } | unknown;
 

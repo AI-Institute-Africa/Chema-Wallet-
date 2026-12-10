@@ -77,7 +77,7 @@ test('public memorial page: design layout, policy, tributes, chips within limits
   const usage = page.locator('section.usage');
   await expect(usage.getByRole('heading', { name: 'Where the money went' })).toBeVisible();
   await expect(usage.locator('.u-bars li')).toHaveCount(2);
-  await expect(usage.locator('.u-list li').first()).toContainText('2026-11-22');
+  await expect(usage.locator('.u-list li').first()).toContainText('22 November 2026');
   await expect(usage.locator('.u-list li').first()).toContainText('$20');
   await expect(usage).not.toContainText('Doves');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/mem-shot-public-light-desktop.png`, fullPage: true });
