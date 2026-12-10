@@ -48,6 +48,16 @@ Files: `docker-compose.prod.yml`, `deploy/Caddyfile`, `.env.production.example`.
 - `docker compose logs worker` shows no `malware scanner not configured` warning. ClamAV takes a few minutes to load its signatures on first start.
 - Verify the audit chain: `docker compose run --rm api node --import tsx packages/core/src/audit/verify-cli.ts --anchors-s3`, or `--anchors /data/anchors/audit-anchors.jsonl` with the file sink.
 
+## Demo site
+
+A hosted demo (no real customers, no real money) can let people sign in with one fixed code instead of a real SMS or WhatsApp code. Set both `CHEMA_DEPLOYMENT=demo` and `CHEMA_DEMO_OTP_CODE=123456` (see `.env.production.example`). Then:
+
+- every sign-in and step-up code is that number, so anyone who knows a phone number can act as that person. The sign-in screen shows the code and fills it in, and family forms start with sample details;
+- the Fidelity link uses its mock, like the payment rails;
+- the API logs a `DEMO SITE` warning at start-up.
+
+`CHEMA_DEMO_OTP_CODE` without `CHEMA_DEPLOYMENT=demo` is ignored in production. Never set either on a deployment that real families use.
+
 ## Flags that stay OFF at deployment
 
 Every flag defaults to its safe value; nothing needs setting to deploy. These must **not** be turned on until the named decision is signed (see `docs/evidence/flag-audit.md`):

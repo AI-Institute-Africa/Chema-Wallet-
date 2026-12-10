@@ -40,6 +40,9 @@ x-app-env: &app-env
   CHEMA_FIDELITY_WEBHOOK_SECRET: ${CHEMA_FIDELITY_WEBHOOK_SECRET:-}
   CHEMA_META_VERIFY_TOKEN: ${CHEMA_META_VERIFY_TOKEN:-}
   CHEMA_META_APP_SECRET: ${CHEMA_META_APP_SECRET:-}
+  # Demo site only (docs/deploy.md "Demo site"): empty for any real deployment.
+  CHEMA_DEPLOYMENT: ${CHEMA_DEPLOYMENT:-}
+  CHEMA_DEMO_OTP_CODE: ${CHEMA_DEMO_OTP_CODE:-}
 
 services:
   # Bundled Postgres for a single-host pilot. For production prefer a managed

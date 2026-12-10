@@ -27,6 +27,19 @@ describe('OTP provider choice', () => {
     expect(chooseOtpProvider({ CHEMA_DEMO_OTP_CODE: '12ab' }).provider).toBeInstanceOf(MockOtpProvider);
   });
 
+  it('demo fixed code in production only on a declared demo site', () => {
+    const site = chooseOtpProvider({ CHEMA_DEMO_OTP_CODE: '123456', NODE_ENV: 'production', CHEMA_DEPLOYMENT: 'demo' });
+    expect(site.provider).toBeInstanceOf(DemoFixedOtpProvider);
+    expect(site.warning).toMatch(/DEMO SITE/);
+    // Anything other than exactly "demo" keeps the production refusal.
+    for (const kind of ['Demo', 'staging', '']) {
+      const c = chooseOtpProvider({ CHEMA_DEMO_OTP_CODE: '123456', NODE_ENV: 'production', CHEMA_DEPLOYMENT: kind });
+      expect(c.provider).toBeInstanceOf(MockOtpProvider);
+    }
+    // The site switch alone never invents a code.
+    expect(chooseOtpProvider({ NODE_ENV: 'production', CHEMA_DEPLOYMENT: 'demo' }).provider).toBeInstanceOf(MockOtpProvider);
+  });
+
   it('demo fixed code signs a customer in with 123456; a wrong code still fails', async () => {
     const db = await migratedTestDb();
     try {

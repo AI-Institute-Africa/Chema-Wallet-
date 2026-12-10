@@ -20,7 +20,8 @@ export function buildClaims(
   const env = opts.env ?? process.env;
   let adapter = opts.adapter;
   if (!adapter) {
-    if (env['NODE_ENV'] === 'production') {
+    // A declared demo site (CHEMA_DEPLOYMENT=demo) stays on the mock, like every other provider there.
+    if (env['NODE_ENV'] === 'production' && env['CHEMA_DEPLOYMENT'] !== 'demo') {
       adapter = new RealFidelity();
     } else {
       const configured = env['CHEMA_FIDELITY_WEBHOOK_SECRET'];
