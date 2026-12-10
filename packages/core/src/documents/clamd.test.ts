@@ -66,4 +66,13 @@ describe('ClamdScanner', () => {
     await expect(prod.scanner.scan(Buffer.from('a'))).rejects.toThrow(/not configured/);
     expect(chooseScanner({}).scanner).toBeInstanceOf(MockMalwareScanner);
   });
+
+  it('chooseScanner uses the mock on a declared demo site only, and says so', () => {
+    const demo = chooseScanner({ NODE_ENV: 'production', CHEMA_DEPLOYMENT: 'demo' });
+    expect(demo.scanner).toBeInstanceOf(MockMalwareScanner);
+    expect(demo.warning).toMatch(/DEMO SITE.*NOT virus-scanned/);
+    expect(chooseScanner({ NODE_ENV: 'production', CHEMA_DEPLOYMENT: 'staging' }).scanner).toBeInstanceOf(UnavailableScanner);
+    // A configured clamd always wins, demo or not.
+    expect(chooseScanner({ NODE_ENV: 'production', CHEMA_DEPLOYMENT: 'demo', CHEMA_CLAMD_HOST: 'clamav' }).scanner).toBeInstanceOf(ClamdScanner);
+  });
 });

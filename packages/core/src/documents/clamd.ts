@@ -78,13 +78,17 @@ export class UnavailableScanner implements MalwareScanner {
 
 /**
  * CHEMA_CLAMD_HOST[:CHEMA_CLAMD_PORT] ⇒ ClamAV. Otherwise the mock outside
- * production, and a fail-closed scanner in production.
+ * production or on a declared demo site, and a fail-closed scanner in production.
  */
 export function chooseScanner(env: Record<string, string | undefined>): { scanner: MalwareScanner; warning?: string } {
   const host = env['CHEMA_CLAMD_HOST']?.trim();
   if (host) {
     const port = Number.parseInt(env['CHEMA_CLAMD_PORT'] ?? '', 10);
     return { scanner: new ClamdScanner({ host, ...(port > 0 ? { port } : {}) }) };
+  }
+  // A declared demo site (CHEMA_DEPLOYMENT=demo, docs/deploy.md) has no ClamAV and no real customers: mock, loudly.
+  if (env['NODE_ENV'] === 'production' && env['CHEMA_DEPLOYMENT'] === 'demo') {
+    return { scanner: new MockMalwareScanner(), warning: 'DEMO SITE: uploads are NOT virus-scanned (mock scanner); never use this for real documents' };
   }
   if (env['NODE_ENV'] === 'production') {
     return { scanner: new UnavailableScanner(), warning: 'CHEMA_CLAMD_HOST unset: uploads will stay unscanned and unusable' };

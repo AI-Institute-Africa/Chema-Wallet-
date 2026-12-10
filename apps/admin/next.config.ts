@@ -12,6 +12,8 @@ const standalone = process.env['NEXT_OUTPUT'] === 'standalone';
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Optional path prefix (e.g. /ops) when the portal shares a host with the public site; set at build time.
+  ...(process.env['NEXT_BASE_PATH'] ? { basePath: process.env['NEXT_BASE_PATH'] } : {}),
   ...(standalone ? { output: 'standalone' as const, outputFileTracingRoot: resolve(process.cwd(), '../..') } : {}),
   // Staff portal: never framed, never cached by intermediaries, no referrer leaks.
   async headers() {

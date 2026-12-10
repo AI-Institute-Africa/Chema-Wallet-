@@ -54,6 +54,7 @@ A hosted demo (no real customers, no real money) can let people sign in with one
 
 - every sign-in and step-up code is that number, so anyone who knows a phone number can act as that person. The sign-in screen shows the code and fills it in, and family forms start with sample details;
 - the Fidelity link uses its mock, like the payment rails;
+- without `CHEMA_CLAMD_HOST`, uploads use the mock scanner and are **not** virus-scanned (outside a demo site they would stay unusable);
 - the API logs a `DEMO SITE` warning at start-up.
 
 `CHEMA_DEMO_OTP_CODE` without `CHEMA_DEPLOYMENT=demo` is ignored in production. Never set either on a deployment that real families use.
