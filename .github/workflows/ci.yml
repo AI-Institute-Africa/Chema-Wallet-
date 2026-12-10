@@ -50,7 +50,8 @@ jobs:
 
   # Browser click-through of the built web app and portal (API mocked in the browser).
   e2e:
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.58 ships Chromium + system deps only up to Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
