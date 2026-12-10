@@ -288,5 +288,20 @@ export function mandateCommands(deps: PayoutDeps) {
     },
   };
 
-  return { request, verify, execute, get };
+  /** The wallet's changes, newest first (family admin/approver; same rule as the wallet view). */
+  const listForWallet: Command<{ walletId: string }, MandateChangeView[]> = {
+    name: 'mandate.list_for_wallet',
+    async resolve(q, input) {
+      const w = await loadWallet(q, input.walletId);
+      return { action: 'wallet.view', subject: { type: 'wallet', id: w.id, walletId: w.id, createdByPersonId: w.created_by } };
+    },
+    async run(tx, input) {
+      const { rows } = await tx.query<ChangeRow>(`SELECT ${COLS} FROM mandate_change WHERE wallet_id = $1 ORDER BY requested_at DESC, id LIMIT 50`, [input.walletId]);
+      const out: MandateChangeView[] = [];
+      for (const r of rows) out.push(await view(tx, r));
+      return { result: out };
+    },
+  };
+
+  return { request, verify, execute, get, listForWallet };
 }

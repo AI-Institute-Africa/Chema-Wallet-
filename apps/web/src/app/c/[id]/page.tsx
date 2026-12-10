@@ -49,6 +49,11 @@ export default function ContributionStatus() {
     if (!token) return;
     await client.reissue(id, token).then(() => setNote('Receipt sent again.')).catch(() => setNote(t('error.internal')));
   }
+  async function withdrawMarketing() {
+    if (!token) return;
+    await client.withdrawMarketing(id, token).catch(() => setNote(t('error.internal')));
+    setV(await client.contribution(id, token));
+  }
   async function remove() {
     if (!token || !confirm('Remove your message from the page? Your contribution stays.')) return;
     await client.removeTribute(id, token);
@@ -110,6 +115,18 @@ export default function ContributionStatus() {
             <button className="secondary" onClick={() => void remove()}>
               Remove my message
             </button>
+          )}
+        </div>
+      )}
+      {v.marketing && (
+        <div className="card">
+          {v.marketing.withdrawnAt ? (
+            <p className="muted">{t('receipt.marketing.withdrawn')}</p>
+          ) : (
+            <>
+              <p>{t('receipt.marketing.on')}</p>
+              <button className="secondary" onClick={() => void withdrawMarketing()}>{t('receipt.marketing.withdraw')}</button>
+            </>
           )}
         </div>
       )}

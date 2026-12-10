@@ -5,9 +5,9 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ApiError } from '../../../../lib/api';
 import { API_BASE, PRIVACY_KEYS, createPublicClient, type Privacy } from '../../../../lib/public';
-import { getToken } from '../../../../lib/session';
+import { deviceFetch, getToken } from '../../../../lib/session';
 
-const client = createPublicClient({ baseUrl: API_BASE, token: getToken });
+const client = createPublicClient({ baseUrl: API_BASE, token: getToken , fetch: deviceFetch });
 
 const LABELS: Record<(typeof PRIVACY_KEYS)[number], string> = {
   showTotal: 'Total received (and funeral costs, if set)',

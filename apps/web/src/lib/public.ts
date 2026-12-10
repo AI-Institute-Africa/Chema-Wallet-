@@ -22,6 +22,8 @@ export interface PublicPage {
   dateOfDeath: string;
   funeralDate: string | null;
   funeralLocation: string;
+  /** Family-written text; null ⇒ the catalogue line. */
+  description?: string | null;
   badge: Badge;
   share: ShareLinks;
   photoPath: string | null;
@@ -29,7 +31,7 @@ export interface PublicPage {
   closed: boolean;
   usage: { paidOut: MoneyJSON; byPurpose: { purpose: string; amount: MoneyJSON }[]; payouts?: { purpose: string; amount: MoneyJSON; at: string }[] } | null;
   tributes: PublicTribute[] | null;
-  contribute: { currency: 'USD' | 'ZWG'; rails: string[]; min: MoneyJSON; max: MoneyJSON | null; groupsEnabled: boolean };
+  contribute: { currency: 'USD' | 'ZWG'; rails: string[]; min: MoneyJSON; max: MoneyJSON | null; groupsEnabled: boolean; /** Opt-in offered only when set. */ marketingNotice?: string | null };
   /** Only when the family chose to show it (privacy showPolicyNumber). A reference, not cover. */
   policy?: { insurer: string; number: string };
 }
@@ -74,6 +76,7 @@ export interface ContributionView {
   displayName: string | null;
   tribute: { status: string; message: string | null; flagReasons: string[]; appealed: boolean } | null;
   receipt: Receipt | null;
+  marketing?: { notice: string; optedInAt: string; withdrawnAt: string | null } | null;
 }
 
 export interface ContributeForm {
@@ -85,6 +88,8 @@ export interface ContributeForm {
   displayName?: string;
   tribute?: string;
   contact?: { kind: 'PHONE' | 'EMAIL'; value: string };
+  /** Never pre-ticked; sent only when the person ticks the box. */
+  marketing?: { optIn: true; notice: string };
 }
 
 export const PRIVACY_KEYS = ['showTotal', 'showUsageSummary', 'showPhoto', 'showContributorNames', 'showAmounts', 'showTributes', 'showPolicyNumber'] as const;
@@ -137,6 +142,8 @@ export function createPublicClient(opts: { baseUrl: string; fetch?: Fetch; token
       call<ContributeResult>('POST', `/public/wallets/${s(slug)}/contributions`, form, { 'idempotency-key': idempotencyKey }),
     contribution: (id: string, token: string) => call<ContributionView>('GET', `/public/contributions/${s(id)}`, undefined, link(token)),
     reissue: (id: string, token: string) => call<Receipt>('POST', `/public/contributions/${s(id)}/receipt/reissue`, undefined, link(token)),
+    withdrawMarketing: (id: string, token: string) =>
+      call<{ withdrawn: boolean }>('POST', `/public/contributions/${s(id)}/marketing/withdraw`, undefined, link(token)),
     removeTribute: (id: string, token: string) => call<{ status: string }>('POST', `/public/contributions/${s(id)}/tribute/remove`, undefined, link(token)),
     appealTribute: (id: string, token: string, reason: string) =>
       call<{ status: string }>('POST', `/public/contributions/${s(id)}/tribute/appeal`, { reason }, link(token)),

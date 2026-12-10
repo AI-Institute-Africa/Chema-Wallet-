@@ -158,6 +158,14 @@ export function registerRoutes(app: FastifyInstance, core: CoreServices): void {
     return { stepUpToken: g.stepUpToken, expiresAt: g.expiresAt.toISOString() };
   });
 
+  // ── Full contributor KYC (own) ───────────────────────────────────────────
+  app.get('/me/kyc', { preHandler: requireActor }, async (req) => ({ checks: await core.bus.execute(core.kyc.mine, {}, { actor: actorOf(req) }) }));
+
+  app.post('/me/kyc', { preHandler: requireActor }, async (req, reply) => {
+    const b = parse(z.object({ documentId: z.string().max(64), idNumber: z.string().min(5).max(30), fullName: z.string().min(2).max(120) }).strict(), req.body);
+    return reply.code(201).send(await core.bus.execute(core.kyc.submit, b, { actor: actorOf(req) }));
+  });
+
   // ── Consent (own) ─────────────────────────────────────────────────────────
   app.get('/me/consents', { preHandler: requireActor }, async (req) => {
     const actor = actorOf(req);

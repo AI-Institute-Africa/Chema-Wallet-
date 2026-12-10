@@ -284,6 +284,12 @@ export function registerPayoutRoutes(app: FastifyInstance, core: CoreServices, p
     return reply.code(201).send(json(await payouts.run(actorOf(req), payouts.mandate.request, input, stepUp(req))));
   });
 
+  app.get('/wallets/:id/mandate-changes', pre, async (req, reply) => {
+    const id = idOf(req, reply);
+    if (!id) return reply;
+    return json(await payouts.run(actorOf(req), payouts.mandate.listForWallet, { walletId: id }));
+  });
+
   app.get('/mandate-changes/:id', pre, async (req, reply) => {
     const id = idOf(req, reply);
     if (!id) return reply;

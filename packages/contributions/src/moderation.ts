@@ -6,6 +6,16 @@
 export const MODERATION_REASONS = ['LINK', 'CONTACT_DETAILS', 'SHOUTING', 'REPETITION', 'ABUSIVE_LANGUAGE', 'MONEY_REQUEST'] as const;
 export type ModerationReason = (typeof MODERATION_REASONS)[number];
 
+import { ConflictError } from '@chema/core';
+
+/** A family description the rules flagged: refused (409) with the reasons, never published. */
+export class DescriptionRefusedError extends ConflictError {
+  constructor(readonly missing: readonly ModerationReason[]) {
+    super('DESCRIPTION_NEEDS_CHANGES');
+    this.name = 'DescriptionRefusedError';
+  }
+}
+
 export interface ModerationRules {
   /** Empty ⇒ publish. Any reason ⇒ HIDDEN pending review. */
   evaluate(message: string): ModerationReason[];

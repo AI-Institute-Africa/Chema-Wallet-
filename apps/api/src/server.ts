@@ -1,4 +1,4 @@
-import { createCoreServices, LocalFsBlobStore, loadSecrets, MockMalwareScanner, type CoreServices, type Secrets } from '@chema/core';
+import { chooseScanner, createCoreServices, LocalFsBlobStore, loadSecrets, oidcConfigFromEnv, StaffSsoService, type CoreServices, type Secrets } from '@chema/core';
 import { createFastFailRedis } from '@chema/core/bullmq';
 import { OpsService } from '@chema/ops';
 import { createPgClient } from '@chema/shared';
@@ -36,7 +36,8 @@ if (db) {
       // nowhere, or to CHEMA_DEV_OTP_FILE on a developer machine (refused in production).
       otp: otpChoice.provider,
       blobs: new LocalFsBlobStore(process.env['CHEMA_BLOB_DIR'] ?? '.data/blobs'),
-      scanner: new MockMalwareScanner(),
+      // The API stores uploads; the worker scans them (same choice so both agree).
+      scanner: chooseScanner(process.env).scanner,
     });
   } catch (err) {
     startupWarning = err instanceof Error ? err.message : 'core services unavailable';
@@ -97,8 +98,17 @@ const redisUrl = process.env['REDIS_URL'];
 const rateRedis = redisUrl ? createFastFailRedis(redisUrl) : undefined;
 rateRedis?.on('error', () => undefined); // reported per request by the limiter's fallback
 
+// Staff SSO (D14): routes exist only with CHEMA_OIDC_* set; each call re-checks staff.sso_enabled.
+const oidc = oidcConfigFromEnv(process.env);
+const ssoCore = core;
+const staffSso =
+  ssoCore && db && secrets && oidc
+    ? new StaffSsoService({ db, audit: ssoCore.audit, secrets, config: oidc, enabled: async () => (await ssoCore.flags.get('staff.sso_enabled')) === true })
+    : undefined;
+
 const app = buildApp({
   ...(db ? { db } : {}),
+  ...(staffSso ? { staffSso } : {}),
   ...(core ? { core } : {}),
   ...(payments ? { payments: payments.service } : {}),
   ...(wallets ? { wallets } : {}),
@@ -111,6 +121,7 @@ const app = buildApp({
   // Browser origin(s) for CORS; defaults to the public web app + the admin portal.
   corsOrigins: parseOrigins(process.env['CHEMA_WEB_ORIGINS'] ?? `${publicBaseUrl},${portalUrl}`),
   version: process.env['APP_VERSION'] ?? '0.0.0',
+  ...((process.env['CHEMA_METRICS_TOKEN'] ?? '').length >= 24 ? { metricsToken: process.env['CHEMA_METRICS_TOKEN'] as string } : {}),
   rateLimit: { rules: defaultRateLimitRules(), ...(rateRedis ? { store: new RedisRateLimitStore(rateRedis) } : {}) },
   // Behind a reverse proxy set CHEMA_TRUST_PROXY_HOPS (e.g. 1), or every client shares the proxy's rate-limit bucket.
   ...(Number.parseInt(process.env['CHEMA_TRUST_PROXY_HOPS'] ?? '', 10) > 0
@@ -119,7 +130,10 @@ const app = buildApp({
 });
 reportIdleDbError = (err) => app.log.warn({ err }, 'idle database connection lost');
 if (startupWarning) app.log.warn({ reason: startupWarning }, 'core services disabled: only health routes are served');
-if (core) app.log.warn(`${otpChoice.warning}; malware scanning is a MOCK`);
+if (core) {
+  const scan = chooseScanner(process.env);
+  app.log.warn([otpChoice.warning, scan.warning].filter(Boolean).join('; '));
+}
 for (const w of waProviders?.warnings ?? []) app.log.warn(w);
 if (claims) app.log.warn(claims.mock ? 'Fidelity adapter is a MOCK (D14)' : 'Fidelity adapter is the unconfigured stub (D14): claim calls answer 503');
 if (payments) {

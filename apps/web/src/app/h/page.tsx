@@ -8,9 +8,9 @@ import { useEffect, useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { payoutStatusLabel, purposeLabel } from '../../lib/family';
 import { createHandoffClient, handoffDestination, handoffToken, type HandoffSummary } from '../../lib/handoff';
-import { getToken } from '../../lib/session';
+import { deviceFetch, getToken } from '../../lib/session';
 
-const client = createHandoffClient({ baseUrl: process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:7600', token: getToken });
+const client = createHandoffClient({ baseUrl: process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:7600', token: getToken , fetch: deviceFetch });
 
 type View = { kind: 'checking' } | { kind: 'none' } | { kind: 'invalid' } | { kind: 'ready'; info: HandoffSummary } | { kind: 'done'; text: string };
 
@@ -74,7 +74,7 @@ export default function Handoff() {
     try {
       const r = await client.open(token);
       setToken(null);
-      router.push(handoffDestination(r.purpose, r.walletId));
+      router.push(handoffDestination(r.purpose, r.walletId, r.page ?? null));
     } catch {
       setError(t('handoff.invalid'));
       setBusy(false);

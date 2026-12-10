@@ -47,6 +47,7 @@ const ContributeBody = z.object({
   tribute: z.string().max(500).optional(),
   contact: z.object({ kind: z.enum(CONTACT_KINDS), value: z.string().max(254) }).optional(),
   groupId: Uuid.optional(),
+  marketing: z.object({ optIn: z.literal(true), notice: z.string().regex(/^[a-z0-9._-]{1,40}$/) }).strict().optional(),
 });
 
 const PrivacyBody = z
@@ -156,6 +157,7 @@ export function registerContributionRoutes(app: FastifyInstance, core: CoreServi
       ...(b.tribute !== undefined ? { tribute: b.tribute } : {}),
       ...(b.contact ? { contact: b.contact } : {}),
       ...(b.groupId ? { groupId: b.groupId } : {}),
+      ...(b.marketing ? { marketing: b.marketing } : {}),
     });
     return reply.code(out.replayed ? 200 : 201).header('cache-control', 'no-store').send(json(out));
   });
@@ -179,6 +181,12 @@ export function registerContributionRoutes(app: FastifyInstance, core: CoreServi
     const actor = await linkActor(req);
     const r = await viaLink(() => contributions.reissueReceipt(actor, id, linkOf(req)));
     return reply.header('cache-control', 'no-store').send(json(r));
+  });
+
+  app.post('/public/contributions/:id/marketing/withdraw', async (req) => {
+    const id = idParam(req);
+    const actor = await linkActor(req);
+    return viaLink(() => contributions.withdrawMarketing(actor, id, linkOf(req)));
   });
 
   app.post('/public/contributions/:id/tribute/remove', async (req) => {
@@ -230,6 +238,12 @@ export function registerContributionRoutes(app: FastifyInstance, core: CoreServi
   app.put('/wallets/:id/privacy', { preHandler: requireActor }, async (req) => {
     const settings = parse(PrivacyBody, req.body) as Partial<PrivacySettings>;
     return core.bus.execute(contributions.commands.updatePrivacy, { walletId: walletId(req), settings }, { actor: actorOf(req) });
+  });
+
+  // Memorial description (family text, moderated on save; flagged text ⇒ 409 with reasons).
+  app.put('/wallets/:id/description', { preHandler: requireActor }, async (req) => {
+    const b = parse(z.object({ description: z.string().max(2000).nullable() }).strict(), req.body);
+    return core.bus.execute(contributions.commands.setDescription, { walletId: walletId(req), description: b.description }, { actor: actorOf(req) });
   });
 
   const photoBodyLimit = Number((BigInt(PHOTO_MAX_BYTES) * 4n + 2n) / 3n) + 16 * 1024;

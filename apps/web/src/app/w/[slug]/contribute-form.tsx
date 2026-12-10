@@ -11,14 +11,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError, majorToMinor } from '../../../lib/api';
 import { minorToInput, moneyShort, orderRails, quickAmounts, railName, toE164 } from '../../../lib/memorial';
 import { API_BASE, createPublicClient, formatMoney, type ContributeForm as FormBody, type Disclosure, type PublicPage } from '../../../lib/public';
-import { getToken } from '../../../lib/session';
+import { deviceFetch, getToken } from '../../../lib/session';
 
-const client = createPublicClient({ baseUrl: API_BASE, token: getToken });
+const client = createPublicClient({ baseUrl: API_BASE, token: getToken , fetch: deviceFetch });
 
 const ERRORS: Record<string, string> = {
   amount_below_minimum: 'That amount is below the smallest amount this page accepts.',
   amount_above_maximum: 'That amount is above the largest single contribution allowed. You can split it.',
-  full_kyc_required: 'This amount needs extra identity checks that are not available online yet.',
+  full_kyc_required: 'This amount needs an ID check first. Sign in and use “Check your ID” on the home page, or give a smaller amount.',
+  marketing_notice_changed: 'The privacy notice changed while you were filling in the form. Please reload the page.',
+  marketing_not_offered: 'Please reload the page and try again.',
+  amount_above_kyc_limit: 'That amount is above the largest contribution allowed even with an ID check. You can split it.',
   contribution_limits_not_configured: 'Contributions are not open yet.',
   invalid_request: 'Please check the details you entered.',
 };
@@ -33,6 +36,8 @@ export default function ContributeForm({ page, disabled = false }: { page: Publi
   const [payerName, setPayerName] = useState('');
   const [payerPhone, setPayerPhone] = useState('');
   const [anonymous, setAnonymous] = useState(false);
+  const [marketing, setMarketing] = useState(false); // never pre-ticked
+  const notice = page.contribute.marketingNotice ?? null;
   const [tribute, setTribute] = useState('');
   const [contact, setContact] = useState('');
   const [quote, setQuote] = useState<Disclosure | null>(null);
@@ -71,6 +76,7 @@ export default function ContributeForm({ page, disabled = false }: { page: Publi
       anonymous,
       ...(anonymous ? {} : { displayName: payerName.trim().slice(0, 60) }),
       ...(tribute.trim() ? { tribute: tribute.trim() } : {}),
+      ...(marketing && notice ? { marketing: { optIn: true as const, notice } } : {}),
       ...(c ? { contact: c.includes('@') ? { kind: 'EMAIL' as const, value: c } : { kind: 'PHONE' as const, value: toE164(c) } } : {}),
     };
   }
@@ -185,6 +191,12 @@ export default function ContributeForm({ page, disabled = false }: { page: Publi
             <label className="check">
               <input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} /> {t('contribute.anonymous')}
             </label>
+
+            {notice && (
+              <label className="check">
+                <input type="checkbox" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} /> {t('contribute.marketing', { notice })}
+              </label>
+            )}
 
             <div className="field">
               <label className="lbl" htmlFor="msg">

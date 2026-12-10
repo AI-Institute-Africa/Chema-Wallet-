@@ -47,3 +47,45 @@ jobs:
           NEXT_TELEMETRY_DISABLED: '1'
       - name: Dependency audit
         run: pnpm audit --audit-level high
+
+  # Browser click-through of the built web app and portal (API mocked in the browser).
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @chema/e2e exec playwright install --with-deps chromium
+      - run: pnpm --filter @chema/web build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - run: pnpm --filter @chema/admin build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - run: pnpm --filter @chema/e2e test
+
+  # The production images build (not pushed: the registry is a deployment choice).
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: API / worker / migrate image
+        run: docker build -f apps/api/Dockerfile -t chema-api:ci .
+      - name: Web image
+        run: docker build -f apps/web/Dockerfile --build-arg NEXT_PUBLIC_API_URL=https://api.example.org -t chema-web:ci .
+      - name: Admin image
+        run: docker build -f apps/admin/Dockerfile --build-arg NEXT_PUBLIC_API_URL=https://api.example.org -t chema-admin:ci .
+      - name: Image smoke test (API answers /health without a database)
+        run: |
+          docker run -d --name api -p 7600:7600 -e CHEMA_AUTH_SECRET= -e CHEMA_DATA_KEY= chema-api:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:7600/health && exit 0; sleep 2; done
+          docker logs api; exit 1
+      - name: Compose file is valid
+        run: |
+          cp .env.production.example .env.production
+          sed -i 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=ci-only-password/; s/^CHEMA_AUTH_SECRET=$/CHEMA_AUTH_SECRET=x/; s/^CHEMA_DATA_KEY=$/CHEMA_DATA_KEY=x/; s/^CHEMA_REPORT_IP_KEY=$/CHEMA_REPORT_IP_KEY=x/' .env.production
+          docker compose -f docker-compose.prod.yml --env-file .env.production config -q

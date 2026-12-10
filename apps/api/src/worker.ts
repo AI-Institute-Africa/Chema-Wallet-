@@ -4,11 +4,12 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   anchorHead,
+  s3AnchorSinkFromEnv,
   createCoreServices,
   FileAnchorSink,
   LocalFsBlobStore,
   loadSecrets,
-  MockMalwareScanner,
+  chooseScanner,
   MockOtpProvider,
   OutboxRelay,
   SYSTEM_ACTOR,
@@ -24,6 +25,7 @@ import { PAYOUT_TOPICS } from '@chema/payouts';
 import { MockSender } from '@chema/channels';
 import { WA_INBOUND_TOPIC } from '@chema/whatsapp';
 import { walletCommands } from '@chema/wallet';
+import { OpsService } from '@chema/ops';
 import { z } from 'zod';
 import { buildContributions } from './contributions';
 import { buildClaims } from './fidelity';
@@ -42,7 +44,9 @@ if (!databaseUrl || !redisUrl) {
 const db = createPgClient(databaseUrl, 4, (err) => log.warn({ err }, 'idle database connection lost'));
 const blobs = new LocalFsBlobStore(process.env['CHEMA_BLOB_DIR'] ?? '.data/blobs');
 const secrets = loadSecrets();
-const core = createCoreServices({ db, secrets, otp: new MockOtpProvider(), blobs, scanner: new MockMalwareScanner() });
+const scannerChoice = chooseScanner(process.env);
+if (scannerChoice.warning) log.warn(scannerChoice.warning);
+const core = createCoreServices({ db, secrets, otp: new MockOtpProvider(), blobs, scanner: scannerChoice.scanner });
 const queue = new BullMqJobQueue(redisUrl);
 const relay = new OutboxRelay(db, queue);
 
@@ -244,11 +248,28 @@ async function governanceLoop(): Promise<void> {
   while (!stopping) {
     try {
       const r = await payouts.sweep();
-      if (r.casesEscalated || r.exceptionsEscalated || r.holdsDueForReview) log.info(r, 'governance sweep');
+      if (r.casesEscalated || r.exceptionsEscalated || r.holdsDueForReview || r.verificationsEscalated) log.info(r, 'governance sweep');
     } catch (err) {
       log.error({ err }, 'governance sweep error');
     }
     await new Promise((r) => setTimeout(r, 15 * 60_000));
+  }
+}
+
+// AML monitoring (proposal §15): rules + optional screening. Screening provider
+// is decision D01; until one is wired, screening reports NOT_CONFIGURED.
+const ops = new OpsService(core, undefined, { payerName: (id) => contributions.service.payerName(id) });
+
+/** AML rules every 30 min (idempotent; alerts only, never money). */
+async function amlLoop(): Promise<void> {
+  while (!stopping) {
+    try {
+      const r = await ops.amlSweep();
+      if (r.opened || r.screened || r.unavailable) log.info(r, 'aml sweep');
+    } catch (err) {
+      log.error({ err }, 'aml sweep error');
+    }
+    await new Promise((r) => setTimeout(r, 30 * 60_000));
   }
 }
 
@@ -285,13 +306,16 @@ const anchorFile = process.env['CHEMA_AUDIT_ANCHOR_FILE'] ?? '.data/audit-anchor
 const anchorEveryMs = Number.parseInt(process.env['CHEMA_AUDIT_ANCHOR_INTERVAL_MS'] ?? '', 10) > 0
   ? Number.parseInt(process.env['CHEMA_AUDIT_ANCHOR_INTERVAL_MS'] ?? '', 10)
   : 5 * 60_000;
+// CHEMA_AUDIT_S3_* set ⇒ the WORM sink (S3 Object Lock); otherwise the JSONL file.
+const s3Sink = s3AnchorSinkFromEnv(process.env);
+if (!s3Sink && process.env['NODE_ENV'] === 'production') log.warn('audit anchors go to a local file: set CHEMA_AUDIT_S3_* for WORM storage');
 async function anchorLoop(): Promise<void> {
-  const sink = new FileAnchorSink(anchorFile);
+  const sink = s3Sink ?? new FileAnchorSink(anchorFile);
   // undefined ⇒ anchorHead reads the sink's last anchor itself (first round, or after an error).
   let last: Awaited<ReturnType<typeof anchorHead>> | undefined;
   while (!stopping) {
     try {
-      mkdirSync(dirname(anchorFile), { recursive: true });
+      if (!s3Sink) mkdirSync(dirname(anchorFile), { recursive: true });
       const a = await anchorHead(db, sink, new Date(), last);
       if (a) {
         last = a;
@@ -324,5 +348,6 @@ void reconLoop();
 void fidelityLoop();
 void payoutLoop();
 void governanceLoop();
+void amlLoop();
 void whatsappLoop();
 void anchorLoop();

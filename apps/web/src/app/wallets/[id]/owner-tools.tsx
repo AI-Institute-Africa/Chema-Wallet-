@@ -2,7 +2,7 @@
 // Owner-only controls slotted into the memorial page (UI redesign 2026-11-11):
 // photo add/change and the target editor. Every action is re-authorised by the
 // API (wallet admin only); this file only collects input.
-import { t } from '@chema/shared/i18n';
+import { hasMessage, t } from '@chema/shared/i18n';
 import { useRef, useState } from 'react';
 import { ApiError, majorToMinor } from '../../../lib/api';
 import { minorToInput, moneyShort } from '../../../lib/memorial';
@@ -186,6 +186,62 @@ export function TargetEditor({
       </button>
       {err && (
         <p className="err error" id="e-tIn" role="alert">
+          {err}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Rule codes from the server → one plain sentence of what to change. */
+export function descriptionRefusal(reasons: readonly string[]): string {
+  const parts = reasons.map((r) => `memorial.desc.reason.${r.toLowerCase()}`).filter(hasMessage).map((k) => t(k));
+  return parts.length ? t('memorial.desc.refused', { reasons: parts.join(', ') }) : t('memorial.desc.failed');
+}
+
+export function DescriptionEditor({ walletId, description, onSaved }: { walletId: string; description: string | null; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(description ?? '');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setErr(null);
+    setBusy(true);
+    try {
+      const text = value.trim();
+      await api.updateDescription(walletId, text ? text : null);
+      setOpen(false);
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof ApiError && e.code === 'description_needs_changes' ? descriptionRefusal(e.missing) : t('memorial.desc.failed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="link" data-testid="desc-edit" onClick={() => setOpen(true)}>
+        {t('memorial.desc.edit')}
+      </button>
+    );
+  }
+  return (
+    <div className="tform">
+      <label htmlFor="dIn">{t('memorial.desc.label')}</label>
+      <textarea id="dIn" maxLength={600} rows={4} value={value} aria-describedby="h-dIn e-dIn" onChange={(e) => setValue(e.target.value)} />
+      <p className="muted small" id="h-dIn">
+        {t('memorial.desc.help')}
+      </p>
+      <button type="button" className="pill dark" disabled={busy} onClick={() => void save()}>
+        {t('memorial.desc.save')}
+      </button>
+      <button type="button" className="pill" onClick={() => setOpen(false)}>
+        {t('memorial.desc.cancel')}
+      </button>
+      {err && (
+        <p className="err error" id="e-dIn" role="alert">
           {err}
         </p>
       )}

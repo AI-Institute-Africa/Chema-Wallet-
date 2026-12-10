@@ -94,6 +94,7 @@ export const ACTIONS = [
   'wallet.privacy.update',
   'wallet.update_target',
   'wallet.photo.set',
+  'wallet.description.update',
   'group.create',
   'notification.process',
   'claim.lookup_policy',
@@ -130,6 +131,14 @@ export const ACTIONS = [
   'wallet.statement.view',
   // P08 WhatsApp channel (docs/09).
   'whatsapp.ingest',
+  'aml.scan',
+  'aml.queue',
+  'aml.decide',
+  'kyc.submit',
+  'kyc.view_own',
+  'kyc.queue',
+  'kyc.decide',
+  'contribution.marketing_withdraw',
   'whatsapp.process',
   'handoff.redeem',
   // P09 admin portal, reconciliation, reports (docs/12).
@@ -280,6 +289,7 @@ export const MATRIX: Readonly<Record<Action, Cells>> = {
   // UI redesign: only the wallet admin changes the fundraising target (audited, no money moves).
   'wallet.update_target': { admin: 'allow' },
   'wallet.photo.set': { admin: 'allow' },
+  'wallet.description.update': { admin: 'allow' },
   // Group contributions (feature.group_contributions, off): the group's
   // authorised representative is the customer who creates it.
   'group.create': { contributor: 'allow' },
@@ -350,6 +360,17 @@ export const MATRIX: Readonly<Record<Action, Cells>> = {
   // SYSTEM; every business action it routes runs as the bound person (or a
   // PUBLIC visitor) through the same commands as the web.
   'whatsapp.ingest': { system: 'allow' },
+  // AML/CFT (proposal §15): rules + screening run as SYSTEM; people review the alerts.
+  'aml.scan': { system: 'allow' },
+  'aml.queue': { opsfin: 'allow', fidelity_admin: 'allow', auditor: 'allow' },
+  'aml.decide': { opsfin: 'allow', fidelity_admin: 'allow' },
+  // Full contributor KYC: the person submits their own; a verifier or Fidelity admin decides.
+  'kyc.submit': { contributor: 'own' },
+  'kyc.view_own': { contributor: 'own' },
+  'kyc.queue': { verifier: 'allow', fidelity_admin: 'allow', auditor: 'allow' },
+  'kyc.decide': { verifier: 'allow', fidelity_admin: 'allow' },
+  // Marketing opt-out from the contribution page: the signed link is the capability (guard).
+  'contribution.marketing_withdraw': { contributor: 'own', public: 'allow' },
   'whatsapp.process': { system: 'allow' },
   // Secure hand-off: the single-use token is the capability (checked in the
   // guard); a LOGIN hand-off is redeemed before the person has a session.

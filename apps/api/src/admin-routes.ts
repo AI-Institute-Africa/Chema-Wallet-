@@ -3,6 +3,7 @@
 // decided on the shared checker route `POST /approvals/:id/decision`.
 import {
   AuthenticationError,
+  KYC_REASONS,
   isFlagKey,
   MATRIX,
   NO_RELATIONS,
@@ -12,7 +13,7 @@ import {
   type Actor,
   type CoreServices,
 } from '@chema/core';
-import type { OpsService } from '@chema/ops';
+import { AML_DISMISS_REASONS, type OpsService } from '@chema/ops';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { deviceOf } from './session';
@@ -56,6 +57,8 @@ export const PORTAL_SECTIONS: ReadonlyArray<{ id: string; action: Action }> = [
   { id: 'audit', action: 'audit.explore' },
   { id: 'support', action: 'support.view' },
   { id: 'failures', action: 'ops.failures.view' },
+  { id: 'aml', action: 'aml.queue' },
+  { id: 'kyc', action: 'kyc.queue' },
 ];
 
 export function sectionsFor(actor: Actor): string[] {
@@ -180,6 +183,47 @@ export function registerAdminRoutes(app: FastifyInstance, core: CoreServices, op
     const b = parse(z.object({ resolution: Note }).strict(), req.body, reply);
     if (!id || !b) return reply;
     return json(await ops.run(actorOf(req), ops.commands.reconResolve, { exceptionId: id, resolution: b.resolution }));
+  });
+
+  // ── AML/CFT alerts (proposal §15): review queue + decision ─────────────────
+  app.get('/admin/queues/aml', pre, async (req, reply) => {
+    const q = parse(z.object({ status: z.enum(['OPEN', 'DISMISSED', 'ESCALATED']).optional() }).strict(), req.query, reply);
+    if (!q) return reply;
+    return json(await ops.run(actorOf(req), ops.queues.aml, q.status ? { status: q.status } : {}));
+  });
+
+  app.post('/admin/aml/:id/decision', pre, async (req, reply) => {
+    const id = idOf(req, reply);
+    const b = parse(
+      z.discriminatedUnion('outcome', [
+        z.object({ outcome: z.literal('DISMISSED'), reasonCode: z.enum(AML_DISMISS_REASONS), note: Note }).strict(),
+        z.object({ outcome: z.literal('ESCALATED'), note: Note, externalRef: z.string().min(3).max(128) }).strict(),
+      ]),
+      req.body,
+      reply,
+    );
+    if (!id || !b) return reply;
+    const input = b.outcome === 'DISMISSED'
+      ? { alertId: id, outcome: b.outcome, reasonCode: b.reasonCode, note: b.note }
+      : { alertId: id, outcome: b.outcome, reasonCode: 'ESCALATED_TO_MLRO', note: b.note, externalRef: b.externalRef };
+    return json(await ops.run(actorOf(req), ops.commands.amlDecide, input));
+  });
+
+  // ── Contributor KYC (full tier) ──────────────────────────────────────────
+  app.get('/admin/queues/kyc', pre, async (req) => json(await core.bus.execute(core.kyc.queue, {}, { actor: actorOf(req) })));
+
+  app.get('/admin/kyc/:id/document', pre, async (req, reply) => {
+    const id = idOf(req, reply);
+    if (!id) return reply;
+    const doc = await core.bus.execute(core.documents.readKycDocument, { checkId: id }, { actor: actorOf(req) });
+    return reply.type(doc.contentType).header('cache-control', 'no-store').header('x-content-type-options', 'nosniff').send(doc.data);
+  });
+
+  app.post('/admin/kyc/:id/decision', pre, async (req, reply) => {
+    const id = idOf(req, reply);
+    const b = parse(z.object({ outcome: z.enum(['APPROVED', 'REJECTED']), reasonCode: z.enum(KYC_REASONS), note: z.string().max(2000).optional() }).strict(), req.body, reply);
+    if (!id || !b) return reply;
+    return json(await core.bus.execute(core.kyc.decide, { checkId: id, outcome: b.outcome, reasonCode: b.reasonCode, ...(b.note ? { note: b.note } : {}) }, { actor: actorOf(req) }));
   });
 
   // ── Staff / roles ────────────────────────────────────────────────────────

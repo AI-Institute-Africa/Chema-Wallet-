@@ -1,7 +1,7 @@
 // ContributionService: the entry point channels use (web now, WhatsApp in P08).
 // It sequences command → provider → command so no provider call runs inside a
 // database transaction (same rule as PaymentService).
-import { SYSTEM_ACTOR, type Actor, type CommandBus, type FlagService, type Secrets } from '@chema/core';
+import { SYSTEM_ACTOR, unseal, type Actor, type CommandBus, type FlagService, type Secrets } from '@chema/core';
 import type { PaymentService } from '@chema/payments';
 import type { Locale, Money, SqlClient } from '@chema/shared';
 import { contributionCommands, type ContributionCommands } from './commands';
@@ -49,6 +49,19 @@ export class ContributionService {
     return { ...result, payment: { id: submitted.id, state: submitted.state, disclosure: submitted.disclosure, next: submitted.next } };
   }
 
+  /**
+   * The payer's name from the sealed KYC, for compliance screening only (worker,
+   * SYSTEM). Never exposed over HTTP; the caller sends it to the screening
+   * provider and keeps only the result.
+   */
+  async payerName(contributionId: string): Promise<string | null> {
+    const { rows } = await this.d.db.query<{ kyc_sealed: string }>('SELECT kyc_sealed FROM contribution WHERE id = $1', [contributionId]);
+    const sealed = rows[0]?.kyc_sealed;
+    if (!sealed) return null;
+    const kyc = JSON.parse(unseal(this.keys.data, Buffer.from(sealed, 'base64'), `contribution:kyc:${contributionId}`).toString('utf8')) as { name?: unknown };
+    return typeof kyc.name === 'string' ? kyc.name : null;
+  }
+
   /** Worker handler for `payment.succeeded` / `payment.failed`. Idempotent. */
   settle(paymentId: string) {
     return this.d.bus.execute(this.commands.settle, { paymentId }, { actor: SYSTEM_ACTOR });
@@ -60,6 +73,11 @@ export class ContributionService {
 
   reissueReceipt(actor: Actor, contributionId: string, token?: string) {
     return this.d.bus.execute(this.commands.reissueReceipt, { contributionId, ...(token ? { token } : {}) }, { actor });
+  }
+
+  /** Withdraw a marketing opt-in (signed link or the signed-in contributor). Idempotent. */
+  withdrawMarketing(actor: Actor, contributionId: string, token?: string) {
+    return this.d.bus.execute(this.commands.withdrawMarketing, { contributionId, ...(token ? { token } : {}) }, { actor });
   }
 
   removeTribute(actor: Actor, contributionId: string, token?: string) {

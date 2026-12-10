@@ -23,7 +23,7 @@ import { PAYOUT_PURPOSES, type PayoutPurpose } from '@chema/payouts';
 import { format, isCurrency, money, t, type Locale, type MessageKey, type Queryable } from '@chema/shared';
 import { createHmac } from 'node:crypto';
 import { NoAssistant, type Assistant } from './faq';
-import { AMOUNT_STATES, Orchestrator, WA_LIMITS, type HandoffPurpose, type OrchestratorDeps, type TurnResult } from './orchestrator';
+import { AMOUNT_STATES, HANDOFF_PAGES, Orchestrator, WA_LIMITS, type HandoffPurpose, type OrchestratorDeps, type TurnResult } from './orchestrator';
 import { CONV_COLS, bodyAad, decodeConversation, handoffAad, loadConversation, phoneAad, sealData, type ConvRow } from './store';
 import { looksSensitive, maskPhone, openText, phoneHashOf, sealText, waKeys, type WaKeys } from './util';
 
@@ -518,7 +518,12 @@ export class WhatsAppService {
     const { h } = await this.live(token);
     if (h.purpose !== 'EVIDENCE' && h.purpose !== 'PORTAL') throw new ConflictError('HANDOFF_NEEDS_CODE');
     const r = await this.d.bus.execute(this.redeemCmd, { token, purpose: h.purpose }, { actor });
-    return { purpose: h.purpose, walletId: r.context['walletId'] ?? null };
+    const page = r.context['page'];
+    return {
+      purpose: h.purpose,
+      walletId: r.context['walletId'] ?? null,
+      page: page && (HANDOFF_PAGES as readonly string[]).includes(page) ? page : null,
+    };
   }
 
   /** Conversation by phone (tests / ops): decoded, or null. */

@@ -3,7 +3,7 @@
 // tools slotted in (photo, target), and a "not public yet" preview before
 // verification. Privacy is applied by the API: hidden fields never arrive here.
 // No hooks here, so it renders on the server (public) and the client (owner).
-import { t } from '@chema/shared/i18n';
+import { formatDate, t } from '@chema/shared/i18n';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { initials, moneyShort, orderRails, railName, relativeTime } from '../../../lib/memorial';
@@ -43,6 +43,8 @@ export interface MemorialProps {
   photoControl?: ReactNode;
   /** Owner only: inline target editor, replaces the static target line. */
   targetEditor?: ReactNode;
+  /** Owner only: edit the family's own words. */
+  descriptionEditor?: ReactNode;
   /** Shown above the page (owner bar, preview notice). */
   banner?: ReactNode;
   /** Photo URL override (owner preview of a just-uploaded photo). */
@@ -51,7 +53,7 @@ export interface MemorialProps {
   footer?: ReactNode;
 }
 
-export default function Memorial({ page: p, mode, photoControl, targetEditor, banner, photoUrl, footer }: MemorialProps) {
+export default function Memorial({ page: p, mode, photoControl, targetEditor, descriptionEditor, banner, photoUrl, footer }: MemorialProps) {
   const preview = mode === 'preview';
   const open = !preview && !p.closed && p.contribute.rails.length > 0;
   const photo = photoUrl !== undefined ? photoUrl : p.photoPath ? `${API_BASE}${p.photoPath}` : null;
@@ -76,7 +78,7 @@ export default function Memorial({ page: p, mode, photoControl, targetEditor, ba
               )}
               {photoControl}
               <div className="caption">
-                <p className="meta">{t('memorial.caption', { date: p.dateOfDeath, location: p.funeralLocation })}</p>
+                <p className="meta">{t('memorial.caption', { date: formatDate(p.dateOfDeath), location: p.funeralLocation })}</p>
                 {!preview && (
                   <span className="chip" title={p.badge.tooltip}>
                     {p.badge.label}
@@ -95,14 +97,15 @@ export default function Memorial({ page: p, mode, photoControl, targetEditor, ba
                 </div>
               )}
               <p className="desc">
-                {t('memorial.description', { name })}
+                {p.description ?? t('memorial.description', { name })}
                 {p.funeralDate && (
                   <>
                     {' '}
-                    {t('memorial.funeral', { date: p.funeralDate, location: p.funeralLocation })}
+                    {t('memorial.funeral', { date: formatDate(p.funeralDate), location: p.funeralLocation })}
                   </>
                 )}
               </p>
+              {descriptionEditor}
 
               {p.totals ? (
                 <LiveTotal slug={p.slug} initial={p.totals} targetEditor={targetEditor} poll={!preview} />
@@ -143,7 +146,7 @@ export default function Memorial({ page: p, mode, photoControl, targetEditor, ba
                     {p.usage.payouts.map((u, i) => (
                       <li key={`${u.at}:${i}`}>
                         <span>
-                          <time dateTime={u.at}>{u.at.slice(0, 10)}</time> · {purposeLabel(u.purpose)}
+                          <time dateTime={u.at}>{formatDate(u.at)}</time> · {purposeLabel(u.purpose)}
                         </span>
                         <b>{moneyShort(u.amount)}</b>
                       </li>

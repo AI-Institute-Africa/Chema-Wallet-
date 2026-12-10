@@ -44,6 +44,9 @@ export default function Home() {
           <Link className="button" href="/new">
             Start a funeral wallet
           </Link>
+          <p className="muted">
+            Giving a larger amount? <Link href="/id-check">Check your ID</Link>.
+          </p>
         </div>
       ) : (
         <div className="card">

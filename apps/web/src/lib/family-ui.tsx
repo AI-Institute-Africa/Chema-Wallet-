@@ -33,6 +33,7 @@ export const NAV = [
   ['payouts', 'fam.nav.payouts'],
   ['transactions', 'fam.nav.transactions'],
   ['cases', 'fam.nav.cases'],
+  ['mandate', 'fam.nav.mandate'],
   ['closure', 'fam.nav.closure'],
 ] as const;
 

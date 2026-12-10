@@ -89,16 +89,16 @@ test('mandate queue → change → verifier rejects with a note', async ({ page 
   const change = { id: M1, walletId: W, kind: 'REPLACE_ADMIN', status: 'PENDING', approvalId: A1, approval: 'PENDING', verifier: 'PENDING', newAdminPerson: 'np', approverPerson: null, requestedBy: 'rq' };
   const mock = await mockApi(page, {
     'GET /admin/me': me,
-    'GET /admin/queues/approvals': [
-      { id: A1, action: 'wallet.replace_admin', subjectType: 'mandate_change', subjectId: M1, walletId: W, makerRole: 'ADMIN', createdAt: '2026-11-10T00:00:00Z', escalatedTo: null, canDecide: false },
-      { id: 'other', action: 'hold.release', subjectType: 'hold', subjectId: 'h', walletId: W, makerRole: 'OPS_FINANCE', createdAt: '2026-11-10T00:00:00Z', escalatedTo: null, canDecide: true },
+    'GET /admin/queues/mandate-changes': [
+      { changeId: M1, walletId: W, kind: 'REPLACE_ADMIN', requestedAt: '2026-11-10T00:00:00Z', checkerDecision: 'APPROVED', evidenceCount: 1 },
     ],
     [`GET /mandate-changes/${M1}`]: change,
     [`POST /mandate-changes/${M1}/verify`]: { ...change, verifier: 'REJECTED', status: 'REJECTED' },
   });
   await open(page, `${ADMIN}/mandate`);
-  await expect(page.getByRole('row')).toHaveCount(2); // header + the one mandate approval
+  await expect(page.getByRole('row')).toHaveCount(2); // header + the one change awaiting verification
   await page.getByRole('link', { name: 'Open' }).click();
+  await expect(page.getByRole('button', { name: 'Execute change' })).toHaveCount(0); // family-only step
   await page.getByLabel('Outcome').selectOption('REJECTED');
   await expect(page.getByLabel('Reason code').locator('option', { hasText: 'AUTHORITY_SHOWN' })).toHaveCount(0);
   await page.getByLabel('Reason code').selectOption('IDENTITY_MISMATCH');

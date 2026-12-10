@@ -8,6 +8,9 @@ import {
   createFamilyClient,
   explainError,
   labelFor,
+  mandateAction,
+  mandateActions,
+  type MandateChange,
   payoutBody,
   payoutStatusLabel,
   purposeLabel,
@@ -15,6 +18,7 @@ import {
   splitFunds,
   type BenefitStatus,
   type FundsLine,
+  kycStatusKey,
 } from './family';
 import { createHandoffClient, handoffDestination, handoffToken } from './handoff';
 
@@ -108,6 +112,10 @@ describe('hand-off helpers', () => {
     const w = '0b6f3c2a-1d2e-4f5a-8b9c-0d1e2f3a4b5c';
     expect(handoffDestination('EVIDENCE', w)).toBe(`/wallets/${w}/evidence`);
     expect(handoffDestination('PORTAL', w)).toBe(`/wallets/${w}`);
+    expect(handoffDestination('PORTAL', w, 'mandate')).toBe(`/wallets/${w}/mandate`);
+    expect(handoffDestination('PORTAL', w, 'transactions')).toBe(`/wallets/${w}/transactions`);
+    expect(handoffDestination('PORTAL', w, '../admin')).toBe(`/wallets/${w}`);
+    expect(handoffDestination('EVIDENCE', w, 'mandate')).toBe(`/wallets/${w}/evidence`);
     expect(handoffDestination('PORTAL', '//evil.example')).toBe('/');
     expect(handoffDestination('PORTAL', null)).toBe('/');
   });
@@ -138,6 +146,40 @@ describe('CSP', () => {
     expect(prod).toContain("frame-ancestors 'none'");
     expect(prod).not.toContain('unsafe-eval');
     expect(buildCsp({ nonce, apiOrigin: 'http://localhost:7600', dev: true })).toContain("'unsafe-eval'");
+    expect(prod).toContain("worker-src 'self'");
     expect(() => buildCsp({ nonce: "x' 'unsafe-inline", apiOrigin: 'http://a', dev: false })).toThrow(RangeError);
+  });
+});
+
+describe('mandate change helpers', () => {
+  const base: MandateChange = {
+    id: 'c1', walletId: 'w1', kind: 'ADD_APPROVER', status: 'PENDING', approvalId: 'a1',
+    approval: 'PENDING', verifier: 'PENDING', newAdminPerson: null, approverPerson: 'p9', requestedBy: 'p1',
+  };
+  it('offers decide only to another family member while the approval is pending', () => {
+    expect(mandateActions(base, 'p2')).toEqual({ decide: true, execute: false, escalate: false });
+    expect(mandateActions(base, 'p1')).toEqual({ decide: false, execute: false, escalate: true });
+  });
+  it('offers execute only to the requester once both checks passed', () => {
+    const ready = { ...base, approval: 'APPROVED' as const, verifier: 'APPROVED' as const };
+    expect(mandateActions(ready, 'p1').execute).toBe(true);
+    expect(mandateActions(ready, 'p2').execute).toBe(false);
+    expect(mandateActions({ ...ready, verifier: 'PENDING' }, 'p1').execute).toBe(false);
+    expect(mandateActions({ ...ready, status: 'EXECUTED' }, 'p1')).toEqual({ decide: false, execute: false, escalate: false });
+  });
+  it('maps kinds to the step-up action the server expects', () => {
+    expect(mandateAction('REPLACE_ADMIN')).toBe('wallet.replace_admin');
+    expect(mandateAction('ADD_APPROVER')).toBe('mandate.change');
+    expect(mandateAction('REMOVE_APPROVER')).toBe('mandate.change');
+  });
+});
+
+describe('kycStatusKey', () => {
+  const c = (status: 'PENDING' | 'APPROVED' | 'REJECTED') => ({ id: 'x', status, submittedAt: '2026-12-01T00:00:00Z', decidedAt: null, reasonCode: null });
+  it('reads the newest check', () => {
+    expect(kycStatusKey([])).toBe('kyc.status.none');
+    expect(kycStatusKey([c('PENDING')])).toBe('kyc.status.pending');
+    expect(kycStatusKey([c('REJECTED'), c('APPROVED')])).toBe('kyc.status.rejected');
+    expect(kycStatusKey([c('APPROVED'), c('REJECTED')])).toBe('kyc.status.approved');
   });
 });

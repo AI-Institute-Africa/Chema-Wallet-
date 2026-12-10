@@ -6,6 +6,21 @@
 const KEY = 'chema.staff.session';
 export const API_URL = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:7600';
 
+const DEVICE_KEY = 'chema.staff.device';
+
+/** Random per-browser id; the API binds staff sessions to it (refused from another device). */
+export function deviceId(): string | null {
+  try {
+    const have = window.localStorage.getItem(DEVICE_KEY);
+    if (have && /^[0-9a-f-]{36}$/.test(have)) return have;
+    const fresh = crypto.randomUUID();
+    window.localStorage.setItem(DEVICE_KEY, fresh);
+    return fresh;
+  } catch {
+    return null;
+  }
+}
+
 export function getToken(): string | null {
   try {
     return window.sessionStorage.getItem(KEY);
@@ -43,13 +58,15 @@ export function explain(err: unknown): string {
   return 'Something went wrong. Try again.';
 }
 
-async function call<T>(method: string, path: string, body?: unknown, raw = false): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, raw: false | 'text' | 'blob' = false): Promise<T> {
   const token = getToken();
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers: {
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
+      // Staff sessions are bound to the device they signed in from.
+      ...(deviceId() ? { 'x-device-id': deviceId() as string } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     cache: 'no-store',
@@ -64,6 +81,7 @@ async function call<T>(method: string, path: string, body?: unknown, raw = false
     if (res.status === 401) setToken(null);
     throw new ApiError(res.status, code);
   }
+  if (raw === 'blob') return (await res.blob()) as T;
   if (raw) return (await res.text()) as T;
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -71,7 +89,8 @@ async function call<T>(method: string, path: string, body?: unknown, raw = false
 
 export const api = {
   get: <T>(path: string) => call<T>('GET', path),
-  text: (path: string) => call<string>('GET', path, undefined, true),
+  text: (path: string) => call<string>('GET', path, undefined, 'text'),
+  blob: (path: string) => call<Blob>('GET', path, undefined, 'blob'),
   post: <T>(path: string, body: unknown = {}) => call<T>('POST', path, body),
 };
 
@@ -79,6 +98,16 @@ export interface Me {
   personId: string;
   role: string;
   sections: string[];
+}
+
+/** Open an authenticated file (an ID image) in a new tab without putting the token in a URL. */
+export async function openFile(path: string): Promise<void> {
+  const view = window.open('', '_blank', 'noopener=no');
+  const blob = await api.blob(path);
+  const url = URL.createObjectURL(blob);
+  if (view) view.location.href = url;
+  else window.location.assign(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /** Save text as a file (CSV exports). */

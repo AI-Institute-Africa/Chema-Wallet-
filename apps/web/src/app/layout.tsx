@@ -1,9 +1,10 @@
 import '@chema/shared/theme.css';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
+import { ServiceWorkerRegister } from '../components/sw-register';
 import { ThemeToggle } from '../components/theme';
 import { THEME_INIT } from '../components/theme-init';
 import './globals.css';
@@ -11,7 +12,12 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'Chema Wallet',
   description: 'Funeral support, collected with dignity.',
+  manifest: '/manifest.webmanifest',
+  icons: { icon: '/icons/icon-192.png', apple: '/icons/apple-touch-icon.png' },
+  appleWebApp: { capable: true, title: 'Chema Wallet', statusBarStyle: 'default' },
 };
+
+export const viewport: Viewport = { themeColor: '#6E1320' };
 
 // Rendered per request: the CSP nonce from src/proxy.ts is applied at render
 // time, so no page may be prerendered with a stale (or no) nonce. The theme
@@ -42,6 +48,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </div>
         </header>
         {children}
+        <ServiceWorkerRegister />
       </body>
     </html>
   );

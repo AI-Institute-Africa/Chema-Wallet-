@@ -66,6 +66,11 @@ export interface ContributeInput {
   contact?: { kind: ContactKind; value: string };
   /** Group contribution (feature.group_contributions). The actor must be the group's representative. */
   groupId?: string;
+  /**
+   * Optional marketing opt-in, never pre-ticked. Honoured only while marketing.enabled
+   * is on and a notice version is set; the notice shown must match that version.
+   */
+  marketing?: { optIn: true; notice: string };
 }
 
 export interface ContributeResult {
@@ -102,6 +107,8 @@ export interface ContributionView {
   groupName: string | null;
   tribute: { status: TributeStatus; message: string | null; flagReasons: string[]; appealed: boolean } | null;
   receipt: ContributionReceipt | null;
+  /** The person's own marketing choice; null when they did not opt in. */
+  marketing: { notice: string; optedInAt: string; withdrawnAt: string | null } | null;
   createdAt: string;
 }
 
@@ -121,6 +128,8 @@ export interface PublicPageView {
   dateOfDeath: string;
   funeralDate: string | null;
   funeralLocation: string;
+  /** Family-written text (moderated on save); null ⇒ the page shows the fixed catalogue line. */
+  description: string | null;
   badge: Badge;
   share: ShareLinks;
   /** Relative API path, present only with consent + showPhoto. */
@@ -133,7 +142,7 @@ export interface PublicPageView {
   usage: { paidOut: Money; byPurpose: { purpose: string; amount: Money }[]; payouts: { purpose: string; amount: Money; at: string }[] } | null;
   /** null ⇒ the family hides tributes. Newest first, never ranked by amount. */
   tributes: PublicTribute[] | null;
-  contribute: { currency: Money['ccy']; rails: string[]; min: Money; max: Money | null; groupsEnabled: boolean };
+  contribute: { currency: Money['ccy']; rails: string[]; min: Money; max: Money | null; groupsEnabled: boolean; /** Notice id to show beside an unticked opt-in; null ⇒ no opt-in. */ marketingNotice: string | null };
   /**
    * Present ONLY when the family turned on showPolicyNumber and a policy number is
    * on record. It is a reference, never a statement of cover or claim approval.

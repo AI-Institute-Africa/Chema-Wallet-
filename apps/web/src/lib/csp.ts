@@ -22,6 +22,10 @@ export function buildCsp(opts: { nonce: string; apiOrigin: string; dev: boolean 
     `img-src 'self' data: blob: ${apiOrigin}`,
     `connect-src 'self' ${apiOrigin}${dev ? ' ws:' : ''}`,
     "font-src 'self'",
+    // PWA: the service worker and manifest are same-origin files ('strict-dynamic'
+    // would otherwise ignore 'self' for the worker script).
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

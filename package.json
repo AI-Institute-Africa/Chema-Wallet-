@@ -20,7 +20,9 @@
     "staff:enroll": "tsx packages/ops/src/enroll-cli.ts",
     "dev:admin": "pnpm --filter @chema/admin dev",
     "dev:worker": "pnpm --filter @chema/api worker",
-    "wa:sim": "pnpm --filter @chema/api wa:sim"
+    "wa:sim": "pnpm --filter @chema/api wa:sim",
+    "i18n:export": "tsx packages/shared/src/i18n/cli.ts export",
+    "i18n:import": "tsx packages/shared/src/i18n/cli.ts import"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -31,10 +33,5 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.72.2",
     "vitest": "^5.1.0"
-  },
-  "pnpm": {
-    "overrides": {
-      "minimatch@>=7 <11.0.1": ">=11.0.1"
-    }
   }
 }

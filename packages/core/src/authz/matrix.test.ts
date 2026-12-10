@@ -75,6 +75,9 @@ const OWN_ROWS = new Set<Action>([
   'tribute.manage_own',
   'approval.escalate',
   'session.revoke_own',
+  'kyc.submit',
+  'kyc.view_own',
+  'contribution.marketing_withdraw',
 ]);
 
 function subjectFor(action: Action, persona: Persona): Subject {
@@ -158,6 +161,7 @@ const EXPECTED: Record<Action, Persona[]> = {
   'wallet.privacy.update': ['admin'],
   'wallet.update_target': ['admin'],
   'wallet.photo.set': ['admin'],
+  'wallet.description.update': ['admin'],
   'group.create': CUSTOMERS,
   'notification.process': ['system'],
   // P06 (docs/07): consent is checked in the command guard, not the matrix.
@@ -197,6 +201,14 @@ const EXPECTED: Record<Action, Persona[]> = {
   'wallet.thank_contributors': ['admin'],
   'wallet.statement.view': ['admin', 'approver', 'opsfin', 'auditor', 'fidelity_admin'],
   'whatsapp.ingest': ['system'],
+  'aml.scan': ['system'],
+  'aml.queue': ['opsfin', 'fidelity_admin', 'auditor'],
+  'aml.decide': ['opsfin', 'fidelity_admin'],
+  'kyc.submit': CUSTOMERS,
+  'kyc.view_own': CUSTOMERS,
+  'kyc.queue': ['verifier', 'fidelity_admin', 'auditor'],
+  'kyc.decide': ['verifier', 'fidelity_admin'],
+  'contribution.marketing_withdraw': [...CUSTOMERS, 'public'],
   'whatsapp.process': ['system'],
   'handoff.redeem': [...CUSTOMERS, 'public'],
   'approval.queue': ['opsfin', 'fidelity_admin', 'auditor'],
