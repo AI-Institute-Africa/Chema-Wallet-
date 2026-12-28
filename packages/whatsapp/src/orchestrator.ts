@@ -30,7 +30,7 @@ import { FAQ, PORTAL_ONLY, humanSignal, matchFaq, type Assistant } from './faq';
 import type { ConvData, Conversation, OfferReason } from './store';
 import { isNo, isYes, maskPhone, parseAmount, parseDate, parseSlug, pick } from './util';
 
-/** Not in spec — safest short defaults (PROGRESS.md Assumptions). */
+/** Not in spec — safest short defaults (docs/decision-log.md Assumptions). */
 export const WA_LIMITS = {
   /** A half-filled form is dropped after this long without a message. */
   formIdleMs: 30 * 60_000,

@@ -13,13 +13,8 @@
     "@chema/contributions": "workspace:*",
     "@chema/core": "workspace:*",
     "@chema/fidelity": "workspace:*",
-    "@chema/payments": "workspace:*",
     "@chema/payouts": "workspace:*",
-    "@chema/providers": "workspace:*",
     "@chema/shared": "workspace:*",
     "@chema/wallet": "workspace:*"
-  },
-  "devDependencies": {
-    "@chema/ledger": "workspace:*"
   }
 }

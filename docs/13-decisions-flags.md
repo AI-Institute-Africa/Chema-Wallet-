@@ -1,6 +1,6 @@
 # 13 Open decisions → flags/config, and go-live gates
 
-Rule: unresolved decision ⇒ config key with SAFEST default; feature disabled/blocked. Record any you build around in PROGRESS.md Assumptions.
+Rule: unresolved decision ⇒ config key with SAFEST default; feature disabled/blocked. Record any you build around in decision-log.md, Assumptions.
 
 | ID | Decision (owner) | Config key / behaviour until decided |
 |---|---|---|
