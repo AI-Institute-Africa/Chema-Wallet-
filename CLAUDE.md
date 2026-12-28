@@ -7,8 +7,8 @@ Friends/relatives/sympathisers contribute to ONE verified funeral case. An appro
 1. ONE phase per session. Start by reading: this file → `docs/00-INDEX.md` → `PROGRESS.md` → the `phases/Pxx-*.md` you were given.
 2. Load ONLY the docs the phase file lists under **Load**. Never read all of `docs/`.
 3. Don't paste spec text back into chat or code comments; reference by file (`see docs/04 §3`).
-4. End of phase: run tests → update `PROGRESS.md` (done / decisions / assumptions / next) → commit → tell the user to `/clear`.
-5. Spec silent or conflicting → check `docs/13-decisions-and-flags.md`. Build it as a config flag defaulting to the SAFEST option (disabled). Log it under "Assumptions" in PROGRESS.md. Never invent legal, regulatory, fee, custody or provider facts.
+4. End of phase: run tests → update `PROGRESS.md` (done / known gaps / next) and append decisions + assumptions to `docs/decision-log.md` → commit → tell the user to `/clear`.
+5. Spec silent or conflicting → check `docs/13-decisions-and-flags.md`. Build it as a config flag defaulting to the SAFEST option (disabled). Log it under "Assumptions" in `docs/decision-log.md` (search that file, never load it whole). Never invent legal, regulatory, fee, custody or provider facts.
 
 ## Stack (ASSUMPTION — source docs don't specify; change here once, update PROGRESS.md)
 TypeScript (Node 22), Fastify, PostgreSQL 16 (plain SQL migrations; no ORM on ledger paths), Redis + BullMQ (queues/retries), Zod (validation), Vitest, Next.js (public PWA + admin portal), Docker Compose for local. Money = integer minor units + ISO currency. Base currency USD; ZiG display/secondary.

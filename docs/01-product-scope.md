@@ -32,7 +32,7 @@ Display: pending / held / available / paid shown separately. Consolidated total 
 | Advanced AI/fraud models | POST-MVP | rules + human review first |
 | Pre-need wallet, recurring groups, multi-funeral dashboards, partner API | PHASE 3 | |
 
-Scope rule: any scope change needs Product, IT, Finance, Compliance, Ops sign-off (note in PROGRESS.md, don't just build).
+Scope rule: any scope change needs Product, IT, Finance, Compliance, Ops sign-off (note in decision-log.md, don't just build).
 
 ## Timing targets (measure separately)
 - Draft creation < 5 min (straightforward).

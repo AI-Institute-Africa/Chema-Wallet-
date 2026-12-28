@@ -8,7 +8,7 @@ import { randomToken, sha256Hex } from '../crypto';
 import type { StepUpConsumer } from '../command/bus';
 import { one } from '../db';
 
-/** Not in spec — safest reasonable defaults; see PROGRESS.md Assumptions. */
+/** Not in spec — safest reasonable defaults; see docs/decision-log.md Assumptions. */
 export const AUTH_LIMITS = {
   otpTtlMs: 5 * 60_000,
   otpMaxAttempts: 5,

@@ -16,7 +16,6 @@
     "@chema/shared": "workspace:*"
   },
   "devDependencies": {
-    "@chema/contributions": "workspace:*",
-    "@chema/wallet": "workspace:*"
+    "@chema/contributions": "workspace:*"
   }
 }

@@ -29,7 +29,7 @@ import { looksSensitive, maskPhone, openText, phoneHashOf, sealText, waKeys, typ
 
 export const WA_INBOUND_TOPIC = 'whatsapp.inbound';
 
-/** Not in spec — safest reasonable defaults (PROGRESS.md Assumptions). */
+/** Not in spec — safest reasonable defaults (docs/decision-log.md Assumptions). */
 export const WA_PIPELINE = {
   /** Per number: at most this many messages per window; the rest are stored IGNORED, unanswered. */
   rateMax: 20,

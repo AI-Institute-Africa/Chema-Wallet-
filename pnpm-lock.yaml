@@ -195,9 +195,6 @@ importers:
       '@chema/contributions':
         specifier: workspace:*
         version: link:../contributions
-      '@chema/wallet':
-        specifier: workspace:*
-        version: link:../wallet
 
   packages/ledger:
     dependencies:
@@ -335,25 +332,15 @@ importers:
       '@chema/fidelity':
         specifier: workspace:*
         version: link:../fidelity
-      '@chema/payments':
-        specifier: workspace:*
-        version: link:../payments
       '@chema/payouts':
         specifier: workspace:*
         version: link:../payouts
-      '@chema/providers':
-        specifier: workspace:*
-        version: link:../providers
       '@chema/shared':
         specifier: workspace:*
         version: link:../shared
       '@chema/wallet':
         specifier: workspace:*
         version: link:../wallet
-    devDependencies:
-      '@chema/ledger':
-        specifier: workspace:*
-        version: link:../ledger
 
   tools/e2e:
     devDependencies:
